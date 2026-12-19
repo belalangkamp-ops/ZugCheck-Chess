@@ -120,7 +120,7 @@ export function needsPromotion(chess: Chess, from: string, to: string): boolean 
 }
 
 /**
- * Exports clean PGN with player names and result header ready for ChessAnalysis.
+ * Exports clean PGN with player names, optional custom starting FEN, and result header ready for ChessAnalysis.
  */
 export function exportGamePgn(
   chess: Chess,
@@ -129,7 +129,12 @@ export function exportGamePgn(
   outcome: GameOutcome | null,
   event = 'ZugCheck-Chess Partie'
 ): string {
-  const clone = new Chess();
+  const originalHeaders = chess.header();
+  const hasCustomStart = originalHeaders.SetUp === '1' && Boolean(originalHeaders.FEN);
+  const clone = hasCustomStart && originalHeaders.FEN
+    ? new Chess(originalHeaders.FEN)
+    : new Chess();
+
   const rawMoves = chess.history();
   for (const san of rawMoves) {
     clone.move(san);
@@ -139,5 +144,9 @@ export function exportGamePgn(
   clone.header('White', whiteName);
   clone.header('Black', blackName);
   clone.header('Result', outcome?.result ?? '*');
+  if (hasCustomStart && originalHeaders.FEN) {
+    clone.header('SetUp', '1');
+    clone.header('FEN', originalHeaders.FEN);
+  }
   return clone.pgn();
 }

@@ -13,8 +13,10 @@ import {
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
+  GitBranch,
   Palette,
   RotateCw,
+  ShieldAlert,
   Sparkles,
 } from 'lucide-react';
 import { Chess, type PieceSymbol } from 'chess.js';
@@ -35,6 +37,17 @@ import { parsePgnGame, singleUciToSan } from '../analysis/pgnParser';
 import { classifyMove } from '../analysis/classifyMove';
 import { calculateEpLoss } from '../analysis/expectedPoints';
 import { buildLineReplaySteps, type LineReplayStep } from '../analysis/coachInsights';
+import {
+  buildNullMoveThreatFen,
+  detectTacticalThreats,
+  interpretEngineThreat,
+  type ThreatDetection,
+} from '../analysis/threats';
+import {
+  getGameTheoryStatus,
+  getOpeningExplorerData,
+  type OpeningExplorerMove,
+} from '../analysis/openingExplorer';
 import { buildGameSummary } from '../analysis/summary';
 import { SAMPLE_GAMES } from '../analysis/sampleGames';
 import {
@@ -51,9 +64,11 @@ import { PlayableBoard } from './PlayableBoard';
 import { EvaluationBar } from './EvaluationBar';
 import { EvaluationChart } from './EvaluationChart';
 import { MoveList } from './MoveList';
+import { OpeningExplorerPanel } from './OpeningExplorerPanel';
 import {
   MoveDetailPanel,
   type RetryPanelState,
+  type SandboxPanelState,
   type ShowLinePanelState,
 } from './MoveDetailPanel';
 import { AnalysisSummary } from './AnalysisSummary';
@@ -61,6 +76,19 @@ import { PgnImportPanel } from './PgnImportPanel';
 import { ScoringModelSection } from './ScoringModelSection';
 import { BoardThemePicker } from './BoardThemePicker';
 import { getChessMoveSoundType, playChessSound } from '../utils/sound';
+
+interface SandboxStep {
+  uci: string;
+  san: string;
+  from: string;
+  to: string;
+  fenAfter: string;
+  moveNumber: number;
+  color: Color;
+  captured?: PieceSymbol;
+  piece: PieceSymbol;
+  flags: string;
+}
 
 type ReviewSubMode =
   | { type: 'normal' }
@@ -92,6 +120,14 @@ type ReviewSubMode =
         category: MoveCategory;
         message: string;
       } | null;
+    }
+  | {
+      type: 'sandbox';
+      anchorPly: number;
+      anchorLabel: string;
+      startFen: string;
+      steps: SandboxStep[];
+      stepIndex: number;
     };
 
 interface ChessAnalysisProps {
@@ -99,6 +135,7 @@ interface ChessAnalysisProps {
   initialProfileId?: AnalysisProfileId;
   initialColorFilter?: ReviewColorFilter;
   soundEnabled?: boolean;
+  onPracticeFromPosition?: (fen: string, color: Color, label?: string) => void;
 }
 
 const DEFAULT_START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -115,6 +152,7 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
       initialProfileId = 'medium',
       initialColorFilter = 'w',
       soundEnabled = true,
+      onPracticeFromPosition,
     },
     ref
   ) {
@@ -124,15 +162,29 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
     const fastForwardTargetRef = useRef<number | null>(null);
     const showLineTimerRef = useRef<number | null>(null);
     const retryAbortRef = useRef<AbortController | null>(null);
+    const sandboxAbortRef = useRef<AbortController | null>(null);
+    const threatAbortRef = useRef<AbortController | null>(null);
+    const sandboxEvalCacheRef = useRef<Map<string, PositionEvaluation>>(new Map());
+    const threatCacheRef = useRef<Map<string, ThreatDetection | null>>(new Map());
 
     const [pgnText, setPgnText] = useState(initialPgn);
     const [profileId, setProfileId] = useState<AnalysisProfileId>(initialProfileId);
     const [colorFilter, setColorFilter] = useState<ReviewColorFilter>(initialColorFilter);
     const [focusMode, setFocusMode] = useState<ReviewFocusMode>('filtered');
+    const [sidebarTab, setSidebarTab] = useState<'moves' | 'explorer'>('moves');
     const [boardThemeMenuOpen, setBoardThemeMenuOpen] = useState(false);
     const [fastForwardTarget, setFastForwardTarget] = useState<number | null>(null);
     const [fastForwardAnimMs, setFastForwardAnimMs] = useState<number>(185);
     const [reviewSubMode, setReviewSubMode] = useState<ReviewSubMode>({ type: 'normal' });
+    const [sandboxEvalState, setSandboxEvalState] = useState<{
+      fen: string;
+      evalResult: PositionEvaluation | null;
+      isEvaluating: boolean;
+    }>({ fen: '', evalResult: null, isEvaluating: false });
+    const [asyncThreatState, setAsyncThreatState] = useState<{
+      fen: string;
+      threat: ThreatDetection | null;
+    }>({ fen: '', threat: null });
 
     const [game, setGame] = useState<ParsedGame | null>(() => {
       try {
@@ -145,6 +197,7 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
     const [currentPly, setCurrentPly] = useState<number>(-1);
     const [flipped, setFlipped] = useState(initialColorFilter === 'b');
     const [showBestMoveArrow, setShowBestMoveArrow] = useState(true);
+    const [showThreatArrow, setShowThreatArrow] = useState(true);
 
     const [isAnalyzing, setIsAnalyzing] = useState(false);
     const [progress, setProgress] = useState<{
@@ -191,6 +244,10 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
       }
       retryAbortRef.current?.abort();
       retryAbortRef.current = null;
+      sandboxAbortRef.current?.abort();
+      sandboxAbortRef.current = null;
+      threatAbortRef.current?.abort();
+      threatAbortRef.current = null;
       setReviewSubMode((prev) => (prev.type === 'normal' ? prev : { type: 'normal' }));
     }, []);
 
@@ -886,6 +943,164 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
       [getEngine, reviewSubMode]
     );
 
+    const buildSandboxStepFromMove = useCallback(
+      (fenBefore: string, from: string, to: string, promotion?: PieceSymbol): SandboxStep | null => {
+        let chess: Chess;
+        try {
+          chess = new Chess(fenBefore);
+        } catch {
+          return null;
+        }
+        let executed;
+        try {
+          executed = chess.move({ from, to, promotion });
+        } catch {
+          return null;
+        }
+        if (!executed) return null;
+
+        const moveNumber = Number.parseInt(fenBefore.split(/\s+/)[5] ?? '1', 10) || 1;
+        return {
+          uci: `${executed.from}${executed.to}${executed.promotion ?? ''}`,
+          san: executed.san,
+          from: executed.from,
+          to: executed.to,
+          fenAfter: chess.fen(),
+          moveNumber,
+          color: executed.color,
+          captured: executed.captured,
+          piece: executed.piece,
+          flags: executed.flags,
+        };
+      },
+      []
+    );
+
+    const handleEnterSandbox = useCallback(
+      (initialUci?: string) => {
+        clearFastForward();
+        const activeMove =
+          game && currentPly >= 0 ? game.moves[currentPly] ?? null : null;
+        const anchorFen = activeMove?.fenAfter ?? game?.initialFen ?? DEFAULT_START_FEN;
+        const anchorLabel = activeMove
+          ? `${activeMove.moveNumber}.${activeMove.color === 'b' ? '..' : ''} ${activeMove.san}`
+          : 'Startstellung';
+
+        if (reviewSubMode.type === 'sandbox') {
+          if (initialUci && initialUci.length >= 4) {
+            const curFen =
+              reviewSubMode.stepIndex >= 0
+                ? reviewSubMode.steps[reviewSubMode.stepIndex]?.fenAfter ??
+                  reviewSubMode.startFen
+                : reviewSubMode.startFen;
+            const nextStep = buildSandboxStepFromMove(
+              curFen,
+              initialUci.slice(0, 2),
+              initialUci.slice(2, 4),
+              initialUci.length >= 5 ? (initialUci[4] as PieceSymbol) : undefined
+            );
+            if (!nextStep) return;
+            playChessSound(getChessMoveSoundType(nextStep), soundEnabledRef.current);
+            setReviewSubMode((prev) => {
+              if (prev.type !== 'sandbox') return prev;
+              const truncated = prev.steps.slice(0, prev.stepIndex + 1);
+              return {
+                ...prev,
+                steps: [...truncated, nextStep],
+                stepIndex: truncated.length,
+              };
+            });
+          } else {
+            clearSubMode();
+          }
+          return;
+        }
+
+        clearSubMode();
+        let initialSteps: SandboxStep[] = [];
+        if (initialUci && initialUci.length >= 4) {
+          const step = buildSandboxStepFromMove(
+            anchorFen,
+            initialUci.slice(0, 2),
+            initialUci.slice(2, 4),
+            initialUci.length >= 5 ? (initialUci[4] as PieceSymbol) : undefined
+          );
+          if (step) {
+            initialSteps = [step];
+            playChessSound(getChessMoveSoundType(step), soundEnabledRef.current);
+          }
+        }
+
+        setReviewSubMode({
+          type: 'sandbox',
+          anchorPly: currentPly,
+          anchorLabel,
+          startFen: anchorFen,
+          steps: initialSteps,
+          stepIndex: initialSteps.length - 1,
+        });
+      },
+      [
+        buildSandboxStepFromMove,
+        clearFastForward,
+        clearSubMode,
+        currentPly,
+        game,
+        reviewSubMode,
+      ]
+    );
+
+    const handleSandboxMove = useCallback(
+      (from: string, to: string, promotion?: PieceSymbol) => {
+        if (reviewSubMode.type !== 'sandbox') return;
+        const curFen =
+          reviewSubMode.stepIndex >= 0
+            ? reviewSubMode.steps[reviewSubMode.stepIndex]?.fenAfter ?? reviewSubMode.startFen
+            : reviewSubMode.startFen;
+        const step = buildSandboxStepFromMove(curFen, from, to, promotion);
+        if (!step) return;
+
+        playChessSound(getChessMoveSoundType(step), soundEnabledRef.current);
+        setReviewSubMode((prev) => {
+          if (prev.type !== 'sandbox') return prev;
+          const truncated = prev.steps.slice(0, prev.stepIndex + 1);
+          return {
+            ...prev,
+            steps: [...truncated, step],
+            stepIndex: truncated.length,
+          };
+        });
+      },
+      [buildSandboxStepFromMove, reviewSubMode]
+    );
+
+    const handleStepSandbox = useCallback((targetIdx: number) => {
+      setReviewSubMode((prev) => {
+        if (prev.type !== 'sandbox') return prev;
+        const clamped = Math.max(-1, Math.min(prev.steps.length - 1, targetIdx));
+        if (clamped >= 0 && clamped !== prev.stepIndex) {
+          const step = prev.steps[clamped];
+          if (step) {
+            playChessSound(getChessMoveSoundType(step), soundEnabledRef.current);
+          }
+        }
+        return { ...prev, stepIndex: clamped };
+      });
+    }, []);
+
+    const handleResetSandbox = useCallback(() => {
+      setReviewSubMode((prev) =>
+        prev.type === 'sandbox' ? { ...prev, steps: [], stepIndex: -1 } : prev
+      );
+    }, []);
+
+    const handlePlayExplorerMove = useCallback(
+      (explorerMove: OpeningExplorerMove) => {
+        handleEnterSandbox(explorerMove.uci);
+      },
+      [handleEnterSandbox]
+    );
+
     const flipBoard = useCallback(() => {
       setFlipped((f) => !f);
     }, []);
@@ -951,6 +1166,18 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
             return;
           }
         }
+        if (reviewSubMode.type === 'sandbox') {
+          if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            handleStepSandbox(reviewSubMode.stepIndex - 1);
+            return;
+          }
+          if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            handleStepSandbox(reviewSubMode.stepIndex + 1);
+            return;
+          }
+        }
         if (e.key === 'ArrowLeft') {
           e.preventDefault();
           if (
@@ -999,6 +1226,7 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
       reviewSubMode,
       clearSubMode,
       handleStepShowLine,
+      handleStepSandbox,
       goToPly,
       navigateWithFastForward,
     ]);
@@ -1013,24 +1241,13 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
     const currentFen =
       currentMove?.fenAfter ?? game?.initialFen ?? DEFAULT_START_FEN;
 
-    const evalBarScore = currentAnalyzed
-      ? currentAnalyzed.evalAfter.score
-      : analyzedMoves[0]?.evalBefore.score ?? { cp: 0, mate: null };
-    const evalBarSide = currentAnalyzed
-      ? currentAnalyzed.evalAfter.sideToMove
-      : analyzedMoves[0]?.evalBefore.sideToMove ?? 'w';
-
-    const standaloneDeep = currentPly >= 0 ? standaloneDeepChecks[currentPly] ?? null : null;
-    const bestMoveArrowUci =
-      currentAnalyzed?.deepCheck?.bestMoveUci ??
-      standaloneDeep?.bestMoveUci ??
-      currentAnalyzed?.bestMoveUci ??
-      null;
-
-    const summary = useMemo(() => {
-      if (analyzedMoves.length === 0) return null;
-      return buildGameSummary(analyzedMoves, game?.headers);
-    }, [analyzedMoves, game?.headers]);
+    const sandboxCurrentFen =
+      reviewSubMode.type === 'sandbox'
+        ? reviewSubMode.stepIndex >= 0
+          ? reviewSubMode.steps[reviewSubMode.stepIndex]?.fenAfter ??
+            reviewSubMode.startFen
+          : reviewSubMode.startFen
+        : null;
 
     const displayFen =
       reviewSubMode.type === 'retry'
@@ -1039,7 +1256,215 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
         ? reviewSubMode.stepIndex >= 0
           ? reviewSubMode.steps[reviewSubMode.stepIndex]?.fenAfter ?? reviewSubMode.startFen
           : reviewSubMode.startFen
+        : reviewSubMode.type === 'sandbox' && sandboxCurrentFen
+        ? sandboxCurrentFen
         : currentFen;
+
+    // Live Stockfish MultiPV 3 evaluation inside Self-Analysis Sandbox
+    useEffect(() => {
+      if (reviewSubMode.type !== 'sandbox' || !sandboxCurrentFen || isAnalyzing) {
+        return;
+      }
+
+      const cached = sandboxEvalCacheRef.current.get(sandboxCurrentFen);
+      if (cached) {
+        setSandboxEvalState({ fen: sandboxCurrentFen, evalResult: cached, isEvaluating: false });
+        return;
+      }
+
+      const controller = new AbortController();
+      sandboxAbortRef.current?.abort();
+      sandboxAbortRef.current = controller;
+      setSandboxEvalState({ fen: sandboxCurrentFen, evalResult: null, isEvaluating: true });
+
+      const run = async () => {
+        try {
+          const engine = getEngine();
+          await engine.init();
+          const res = await engine.analyzePosition(sandboxCurrentFen, {
+            depth: 15,
+            movetimeMs: 600,
+            multiPv: 3,
+            signal: controller.signal,
+          });
+          if (controller.signal.aborted) return;
+          sandboxEvalCacheRef.current.set(sandboxCurrentFen, res);
+          setSandboxEvalState({
+            fen: sandboxCurrentFen,
+            evalResult: res,
+            isEvaluating: false,
+          });
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') return;
+          setSandboxEvalState((prev) =>
+            prev.fen === sandboxCurrentFen ? { ...prev, isEvaluating: false } : prev
+          );
+        } finally {
+          if (sandboxAbortRef.current === controller) {
+            sandboxAbortRef.current = null;
+          }
+        }
+      };
+
+      void run();
+      return () => {
+        controller.abort();
+      };
+    }, [reviewSubMode.type, sandboxCurrentFen, isAnalyzing, getEngine]);
+
+    // Synchronous instant threat + cached shallow null-move Stockfish check when "Drohungen" is active
+    const syncThreat = useMemo(() => {
+      if (
+        !showThreatArrow ||
+        reviewSubMode.type === 'retry' ||
+        reviewSubMode.type === 'showLine'
+      ) {
+        return null;
+      }
+      return detectTacticalThreats(displayFen);
+    }, [showThreatArrow, reviewSubMode.type, displayFen]);
+
+    useEffect(() => {
+      if (
+        !showThreatArrow ||
+        isAnalyzing ||
+        reviewSubMode.type === 'retry' ||
+        reviewSubMode.type === 'showLine'
+      ) {
+        return;
+      }
+      if (threatCacheRef.current.has(displayFen)) {
+        setAsyncThreatState({
+          fen: displayFen,
+          threat: threatCacheRef.current.get(displayFen) ?? null,
+        });
+        return;
+      }
+
+      const nullFen = buildNullMoveThreatFen(displayFen);
+      if (!nullFen) {
+        threatCacheRef.current.set(displayFen, null);
+        setAsyncThreatState({ fen: displayFen, threat: null });
+        return;
+      }
+
+      const controller = new AbortController();
+      threatAbortRef.current?.abort();
+      threatAbortRef.current = controller;
+
+      const timer = window.setTimeout(async () => {
+        try {
+          const engine = getEngine();
+          await engine.init();
+          const nullEval = await engine.analyzePosition(nullFen, {
+            depth: 9,
+            movetimeMs: 170,
+            multiPv: 1,
+            signal: controller.signal,
+          });
+          if (controller.signal.aborted) return;
+
+          const baseWhiteCp =
+            reviewSubMode.type === 'sandbox'
+              ? sandboxEvalState.fen === displayFen && sandboxEvalState.evalResult
+                ? sandboxEvalState.evalResult.score.cp
+                : null
+              : currentAnalyzed
+              ? currentAnalyzed.evalAfter.score.cp
+              : null;
+
+          const interpreted = interpretEngineThreat(
+            displayFen,
+            nullEval,
+            detectTacticalThreats(displayFen),
+            baseWhiteCp
+          );
+          threatCacheRef.current.set(displayFen, interpreted);
+          setAsyncThreatState({ fen: displayFen, threat: interpreted });
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') return;
+        } finally {
+          if (threatAbortRef.current === controller) {
+            threatAbortRef.current = null;
+          }
+        }
+      }, 90);
+
+      return () => {
+        window.clearTimeout(timer);
+        controller.abort();
+      };
+    }, [
+      showThreatArrow,
+      isAnalyzing,
+      reviewSubMode.type,
+      displayFen,
+      getEngine,
+      sandboxEvalState,
+      currentAnalyzed,
+    ]);
+
+    const activeThreat: ThreatDetection | null = useMemo(() => {
+      if (!showThreatArrow) return null;
+      if (asyncThreatState.fen === displayFen && asyncThreatState.threat !== null) {
+        return asyncThreatState.threat;
+      }
+      if (threatCacheRef.current.has(displayFen)) {
+        return threatCacheRef.current.get(displayFen) ?? null;
+      }
+      return syncThreat;
+    }, [showThreatArrow, asyncThreatState, displayFen, syncThreat]);
+
+    const activeSandboxEval: PositionEvaluation | null =
+      reviewSubMode.type === 'sandbox' && sandboxCurrentFen
+        ? sandboxEvalState.fen === sandboxCurrentFen
+          ? sandboxEvalState.evalResult
+          : sandboxEvalCacheRef.current.get(sandboxCurrentFen) ?? null
+        : null;
+
+    const evalBarScore =
+      reviewSubMode.type === 'sandbox' && activeSandboxEval
+        ? activeSandboxEval.score
+        : currentAnalyzed
+        ? currentAnalyzed.evalAfter.score
+        : analyzedMoves[0]?.evalBefore.score ?? { cp: 0, mate: null };
+    const evalBarSide =
+      reviewSubMode.type === 'sandbox' && activeSandboxEval
+        ? activeSandboxEval.sideToMove
+        : currentAnalyzed
+        ? currentAnalyzed.evalAfter.sideToMove
+        : analyzedMoves[0]?.evalBefore.sideToMove ?? 'w';
+
+    const standaloneDeep = currentPly >= 0 ? standaloneDeepChecks[currentPly] ?? null : null;
+    const bestMoveArrowUci =
+      reviewSubMode.type === 'sandbox'
+        ? activeSandboxEval?.bestMoveUci ?? null
+        : currentAnalyzed?.deepCheck?.bestMoveUci ??
+          standaloneDeep?.bestMoveUci ??
+          currentAnalyzed?.bestMoveUci ??
+          null;
+
+    const ideaMoveArrowUci =
+      reviewSubMode.type === 'sandbox'
+        ? activeSandboxEval?.lines[0]?.uciMoves[1] ?? null
+        : currentAnalyzed?.deepCheck?.lines[0]?.uciMoves[1] ??
+          currentAnalyzed?.topLines[0]?.uciMoves[1] ??
+          currentAnalyzed?.evalAfter.lines[0]?.uciMoves[0] ??
+          null;
+
+    const summary = useMemo(() => {
+      if (analyzedMoves.length === 0) return null;
+      return buildGameSummary(analyzedMoves, game?.headers);
+    }, [analyzedMoves, game?.headers]);
+
+    const theoryStatus = useMemo(
+      () => getGameTheoryStatus(game?.moves ?? [], currentPly),
+      [game?.moves, currentPly]
+    );
+    const explorerPosition = useMemo(
+      () => getOpeningExplorerData(displayFen),
+      [displayFen]
+    );
 
     const displayLastMove =
       reviewSubMode.type === 'retry'
@@ -1053,9 +1478,26 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
               to: reviewSubMode.steps[reviewSubMode.stepIndex].to,
             }
           : null
+        : reviewSubMode.type === 'sandbox'
+        ? reviewSubMode.stepIndex >= 0 && reviewSubMode.steps[reviewSubMode.stepIndex]
+          ? {
+              from: reviewSubMode.steps[reviewSubMode.stepIndex].from,
+              to: reviewSubMode.steps[reviewSubMode.stepIndex].to,
+            }
+          : currentMove
+          ? { from: currentMove.from, to: currentMove.to }
+          : null
         : currentMove
         ? { from: currentMove.from, to: currentMove.to }
         : null;
+
+    const sandboxTurn: Color = useMemo(() => {
+      try {
+        return new Chess(displayFen).turn();
+      } catch {
+        return 'w';
+      }
+    }, [displayFen]);
 
     const retryPanelState: RetryPanelState | null =
       reviewSubMode.type === 'retry'
@@ -1083,6 +1525,47 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
             isPlaying: reviewSubMode.isPlaying,
           }
         : null;
+
+    const sandboxPanelState: SandboxPanelState | null =
+      reviewSubMode.type === 'sandbox'
+        ? {
+            anchorLabel: reviewSubMode.anchorLabel,
+            currentFen: displayFen,
+            sideToMove: sandboxTurn,
+            steps: reviewSubMode.steps.map((s) => ({
+              uci: s.uci,
+              san: s.san,
+              moveNumber: s.moveNumber,
+              color: s.color,
+            })),
+            stepIndex: reviewSubMode.stepIndex,
+            evalResult: activeSandboxEval,
+            isEvaluating:
+              sandboxEvalState.fen === displayFen && sandboxEvalState.isEvaluating,
+            threat: activeThreat,
+          }
+        : null;
+
+    const handleLaunchPractice = useCallback(() => {
+      if (!onPracticeFromPosition) return;
+      const chosenColor: Color =
+        colorFilter === 'w' || colorFilter === 'b' ? colorFilter : sandboxTurn;
+      const label =
+        reviewSubMode.type === 'sandbox'
+          ? `Variante ab ${reviewSubMode.anchorLabel}`
+          : currentMove
+          ? `${currentMove.moveNumber}.${currentMove.color === 'b' ? '..' : ''} ${currentMove.san}`
+          : 'Startstellung';
+      onPracticeFromPosition(displayFen, chosenColor, label);
+    }, [
+      colorFilter,
+      currentMove,
+      displayFen,
+      onPracticeFromPosition,
+      reviewSubMode.type,
+      reviewSubMode,
+      sandboxTurn,
+    ]);
 
     const topPlayerName = flipped
       ? game?.headers.White ?? 'Weiß'
@@ -1181,6 +1664,20 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
                     moveBadgeSquare={reviewSubMode.triedMove?.to ?? null}
                     onMove={(f, t, p) => void handleRetryMove(f, t, p)}
                   />
+                ) : reviewSubMode.type === 'sandbox' ? (
+                  <PlayableBoard
+                    fen={displayFen}
+                    flipped={flipped}
+                    movableColor={sandboxTurn}
+                    lastMove={displayLastMove}
+                    bestMoveUci={bestMoveArrowUci}
+                    showBestMoveArrow={showBestMoveArrow}
+                    threatMoveUci={activeThreat?.uci ?? null}
+                    showThreatArrow={showThreatArrow}
+                    ideaMoveUci={ideaMoveArrowUci}
+                    showIdeaArrow={showBestMoveArrow && showThreatArrow}
+                    onMove={handleSandboxMove}
+                  />
                 ) : (
                   <ChessBoard
                     fen={displayFen}
@@ -1189,6 +1686,18 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
                     bestMoveUci={reviewSubMode.type === 'showLine' ? null : bestMoveArrowUci}
                     showBestMoveArrow={
                       reviewSubMode.type === 'normal' && showBestMoveArrow
+                    }
+                    threatMoveUci={
+                      reviewSubMode.type === 'normal' ? activeThreat?.uci ?? null : null
+                    }
+                    showThreatArrow={
+                      reviewSubMode.type === 'normal' && showThreatArrow
+                    }
+                    ideaMoveUci={
+                      reviewSubMode.type === 'normal' ? ideaMoveArrowUci : null
+                    }
+                    showIdeaArrow={
+                      reviewSubMode.type === 'normal' && showBestMoveArrow && showThreatArrow
                     }
                     moveCategory={
                       reviewSubMode.type === 'showLine'
@@ -1382,6 +1891,36 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
                 </button>
                 <button
                   type="button"
+                  onClick={() => setShowThreatArrow((v) => !v)}
+                  aria-pressed={showThreatArrow}
+                  data-testid="toggle-threats-btn"
+                  title="Gegnerische Drohungen (Rot) und Folgeidee (Orange) anzeigen"
+                  className={`inline-flex items-center gap-1 sm:gap-1.5 h-9 sm:h-10 px-2.5 sm:px-3 rounded-lg border text-xs font-medium transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
+                    showThreatArrow
+                      ? 'border-rose-400/45 bg-rose-500/15 text-rose-100'
+                      : 'border-white/10 bg-white/[0.04] text-[#98A3BA] hover:text-white'
+                  }`}
+                >
+                  <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
+                  Drohungen
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleEnterSandbox()}
+                  aria-pressed={reviewSubMode.type === 'sandbox'}
+                  data-testid="toggle-sandbox-btn"
+                  title="Ab dieser Stellung frei für Weiß & Schwarz ziehen und Live-Engine prüfen"
+                  className={`inline-flex items-center gap-1 sm:gap-1.5 h-9 sm:h-10 px-2.5 sm:px-3 rounded-lg border text-xs font-medium transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+                    reviewSubMode.type === 'sandbox'
+                      ? 'border-cyan-400/55 bg-cyan-500/20 text-cyan-100 shadow-[0_0_16px_rgba(34,211,238,0.18)]'
+                      : 'border-white/10 bg-white/[0.04] text-[#D8E0F0] hover:bg-white/[0.08]'
+                  }`}
+                >
+                  <GitBranch className="w-3.5 h-3.5" aria-hidden="true" />
+                  Frei analysieren
+                </button>
+                <button
+                  type="button"
                   onClick={flipBoard}
                   aria-label="Brett drehen"
                   title="Brett drehen (F)"
@@ -1508,12 +2047,22 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
               onDeepCheck={handleDeepCheck}
               retryState={retryPanelState}
               showLineState={showLinePanelState}
+              sandboxState={sandboxPanelState}
+              threatDetection={activeThreat}
+              showThreatArrow={showThreatArrow}
               onStartRetry={handleStartRetry}
               onResetRetry={handleResetRetry}
               onHintRetry={handleHintRetry}
               onStartShowLine={handleStartShowLine}
               onToggleShowLinePlay={handleToggleShowLinePlay}
               onStepShowLine={handleStepShowLine}
+              onEnterSandbox={handleEnterSandbox}
+              onStepSandbox={handleStepSandbox}
+              onResetSandbox={handleResetSandbox}
+              onPlaySandboxUci={(uci) => handleEnterSandbox(uci)}
+              onPracticeFromPosition={
+                onPracticeFromPosition ? handleLaunchPractice : undefined
+              }
               onExitSubMode={clearSubMode}
             />
 
@@ -1525,13 +2074,57 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
               />
             </div>
 
-            <MoveList
-              moves={game?.moves ?? []}
-              analyzedMoves={analyzedMoves}
-              currentPly={currentPly}
-              colorFilter={colorFilter}
-              onSelectPly={goToPly}
-            />
+            {/* Sidebar Tab Switch: Zugliste | Opening Explorer */}
+            <div className="px-3 py-1.5 border-b border-white/[0.08] flex items-center justify-between gap-2 bg-black/15">
+              <div className="grid grid-cols-2 gap-1 w-full rounded-lg bg-black/35 p-0.5 border border-white/[0.06]">
+                <button
+                  type="button"
+                  data-testid="tab-movelist"
+                  onClick={() => setSidebarTab('moves')}
+                  className={`py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                    sidebarTab === 'moves'
+                      ? 'bg-indigo-500/30 text-white'
+                      : 'text-[#8F99B0] hover:text-white'
+                  }`}
+                >
+                  Zugliste
+                </button>
+                <button
+                  type="button"
+                  data-testid="tab-explorer"
+                  onClick={() => setSidebarTab('explorer')}
+                  className={`py-1 rounded-md text-[11px] font-semibold transition-colors flex items-center justify-center gap-1.5 ${
+                    sidebarTab === 'explorer'
+                      ? 'bg-amber-500/25 text-amber-100'
+                      : 'text-[#8F99B0] hover:text-white'
+                  }`}
+                >
+                  <span>Explorer</span>
+                  {explorerPosition.currentOpening && (
+                    <span className="font-mono text-[9px] px-1 rounded bg-white/10 text-amber-200">
+                      {explorerPosition.currentOpening.eco}
+                    </span>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {sidebarTab === 'moves' ? (
+              <MoveList
+                moves={game?.moves ?? []}
+                analyzedMoves={analyzedMoves}
+                currentPly={currentPly}
+                colorFilter={colorFilter}
+                onSelectPly={goToPly}
+              />
+            ) : (
+              <OpeningExplorerPanel
+                fen={displayFen}
+                theoryStatus={theoryStatus}
+                onPlayExplorerMove={handlePlayExplorerMove}
+                onJumpToPly={goToPly}
+              />
+            )}
           </aside>
         </section>
 

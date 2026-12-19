@@ -178,3 +178,24 @@ test('getChessMoveSoundType classifies move, capture, castle, and check accurate
   assert.equal(getChessMoveSoundType({ san: 'Nf3#', flags: 'n' }), 'check');
 });
 
+import { parsePgnGame } from '../analysis/pgnParser';
+
+test('exportGamePgn preserves custom SetUp/FEN starting position for practice games', () => {
+  const customFen = 'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3';
+  const chess = new Chess(customFen);
+  chess.header('SetUp', '1');
+  chess.header('FEN', customFen);
+  chess.move('Bc5');
+  chess.move('c3');
+
+  const pgn = exportGamePgn(chess, 'Du', 'Stockfish (1200)', null, 'Übungspartie');
+  assert.ok(pgn.includes('[SetUp "1"]'));
+  assert.ok(pgn.includes('[FEN "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3"]'));
+
+  const reparsed = parsePgnGame(pgn);
+  assert.equal(reparsed.initialFen, customFen);
+  assert.equal(reparsed.moves.length, 2);
+  assert.equal(reparsed.moves[0].san, 'Bc5');
+});
+
+

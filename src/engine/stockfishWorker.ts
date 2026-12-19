@@ -24,6 +24,44 @@ export class StockfishEngine {
   private readyPromise: Promise<void> | null = null;
   private currentMultiPv = 1;
   private activeAbort: (() => void) | null = null;
+  private commandLock: Promise<void> = Promise.resolve();
+
+  private runExclusive<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.commandLock.then(task, task);
+    this.commandLock = next.then(
+      () => undefined,
+      () => undefined
+    );
+    return next;
+  }
+
+  private flushReady(worker: Worker): Promise<void> {
+    return new Promise((resolve) => {
+      let done = false;
+      const timer = window.setTimeout(() => {
+        if (!done) {
+          done = true;
+          worker.removeEventListener('message', onReady);
+          resolve();
+        }
+      }, 250);
+
+      const onReady = (event: MessageEvent<string>) => {
+        const text = String(event.data ?? '');
+        if (text.includes('readyok')) {
+          if (!done) {
+            done = true;
+            window.clearTimeout(timer);
+            worker.removeEventListener('message', onReady);
+            resolve();
+          }
+        }
+      };
+
+      worker.addEventListener('message', onReady);
+      worker.postMessage('isready');
+    });
+  }
 
   public async init(): Promise<void> {
     if (this.readyPromise) {
@@ -144,20 +182,29 @@ export class StockfishEngine {
       throw new DOMException('Analyse abgebrochen', 'AbortError');
     }
 
-    const worker = this.worker;
-    const requestedMultiPv = Math.max(
-      1,
-      Math.min(options.multiPv ?? 2, chess.moves().length)
-    );
+    return this.runExclusive(async () => {
+      if (options.signal?.aborted) {
+        throw new DOMException('Analyse abgebrochen', 'AbortError');
+      }
 
-    if (requestedMultiPv !== this.currentMultiPv) {
-      worker.postMessage(`setoption name MultiPV value ${requestedMultiPv}`);
-      this.currentMultiPv = requestedMultiPv;
-    }
+      const worker = this.worker;
+      if (!worker) {
+        throw new Error('Stockfish-Engine ist nicht initialisiert.');
+      }
 
-    // Ensure full analysis strength (in case a bot game changed these options)
-    worker.postMessage('setoption name UCI_LimitStrength value false');
-    worker.postMessage('setoption name Skill Level value 20');
+      const requestedMultiPv = Math.max(
+        1,
+        Math.min(options.multiPv ?? 2, chess.moves().length)
+      );
+
+      if (requestedMultiPv !== this.currentMultiPv) {
+        worker.postMessage(`setoption name MultiPV value ${requestedMultiPv}`);
+        this.currentMultiPv = requestedMultiPv;
+      }
+
+      // Ensure full analysis strength (in case a bot game changed these options)
+      worker.postMessage('setoption name UCI_LimitStrength value false');
+      worker.postMessage('setoption name Skill Level value 20');
 
     return new Promise<PositionEvaluation>((resolve, reject) => {
       const linesMap = new Map<number, PvLine>();
@@ -205,7 +252,9 @@ export class StockfishEngine {
         settled = true;
         worker.postMessage('stop');
         cleanup();
-        reject(new DOMException('Analyse abgebrochen', 'AbortError'));
+        void this.flushReady(worker).finally(() => {
+          reject(new DOMException('Analyse abgebrochen', 'AbortError'));
+        });
       };
 
       const onMessage = (event: MessageEvent<string>) => {
@@ -221,12 +270,15 @@ export class StockfishEngine {
             if (!parsed || !parsed.score) continue;
             if (parsed.multipv > requestedMultiPv) continue;
 
+            const sanMoves = uciMovesToSan(fen, parsed.pv, 8);
+            // Guard against any stale UCI info line from a different position
+            if (parsed.pv.length > 0 && sanMoves.length === 0) continue;
+
             const depth = parsed.depth ?? maxDepthSeen;
             if (depth > maxDepthSeen) {
               maxDepthSeen = depth;
             }
             const whiteEp = scoreToWhiteExpectedPoints(parsed.score, sideToMove);
-            const sanMoves = uciMovesToSan(fen, parsed.pv, 8);
             const pvLine: PvLine = {
               multipv: parsed.multipv,
               depth,
@@ -266,6 +318,7 @@ export class StockfishEngine {
 
       worker.postMessage(`position fen ${fen}`);
       worker.postMessage(`go depth ${options.depth} movetime ${options.movetimeMs}`);
+    });
     });
   }
 

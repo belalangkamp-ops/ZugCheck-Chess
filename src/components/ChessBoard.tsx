@@ -5,6 +5,7 @@ import { useBoardTheme } from '../lib/BoardThemeContext';
 import { squareToBoardGridCoords } from '../game/pieceAnimation';
 import { usePieceSlideAnimation } from '../game/usePieceSlideAnimation';
 import { ChessPiece } from './ChessPieces';
+import { BoardArrowsOverlay, type BoardArrowSpec } from './BoardArrowsOverlay';
 
 interface ChessBoardProps {
   fen: string;
@@ -12,6 +13,10 @@ interface ChessBoardProps {
   lastMove?: { from: string; to: string } | null;
   bestMoveUci?: string | null;
   showBestMoveArrow?: boolean;
+  threatMoveUci?: string | null;
+  showThreatArrow?: boolean;
+  ideaMoveUci?: string | null;
+  showIdeaArrow?: boolean;
   moveCategory?: MoveCategory | null;
   moveBadgeSquare?: string | null;
   highlightStrongMove?: boolean;
@@ -20,17 +25,6 @@ interface ChessBoardProps {
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'];
-
-function squareToBoardCenter(square: string, flipped: boolean): { x: number; y: number } | null {
-  if (!square || square.length < 2) return null;
-  const fileIdx = FILES.indexOf(square[0]);
-  const rankIdx = RANKS.indexOf(square[1]);
-  if (fileIdx === -1 || rankIdx === -1) return null;
-
-  const col = flipped ? 7 - fileIdx : fileIdx;
-  const row = flipped ? 7 - rankIdx : rankIdx;
-  return { x: col + 0.5, y: row + 0.5 };
-}
 
 function getBadgePosition(square: string, flipped: boolean): { col: number; row: number } | null {
   if (!square || square.length < 2) return null;
@@ -53,6 +47,10 @@ export function ChessBoard({
   lastMove = null,
   bestMoveUci = null,
   showBestMoveArrow = true,
+  threatMoveUci = null,
+  showThreatArrow = false,
+  ideaMoveUci = null,
+  showIdeaArrow = false,
   moveCategory = null,
   moveBadgeSquare = null,
   highlightStrongMove = false,
@@ -92,14 +90,26 @@ export function ChessBoard({
   const orderedRanks = flipped ? [...RANKS].reverse() : RANKS;
   const orderedFiles = flipped ? [...FILES].reverse() : FILES;
 
-  const arrow = useMemo(() => {
-    if (!showBestMoveArrow || !bestMoveUci || bestMoveUci.length < 4) return null;
-    const from = squareToBoardCenter(bestMoveUci.slice(0, 2), flipped);
-    const to = squareToBoardCenter(bestMoveUci.slice(2, 4), flipped);
-    if (!from || !to) return null;
-    if (from.x === to.x && from.y === to.y) return null;
-    return { from, to };
-  }, [showBestMoveArrow, bestMoveUci, flipped]);
+  const arrows = useMemo<BoardArrowSpec[]>(() => {
+    const list: BoardArrowSpec[] = [];
+    if (showIdeaArrow && ideaMoveUci && ideaMoveUci.length >= 4) {
+      list.push({ uci: ideaMoveUci, color: 'orange' });
+    }
+    if (showBestMoveArrow && bestMoveUci && bestMoveUci.length >= 4) {
+      list.push({ uci: bestMoveUci, color: 'green' });
+    }
+    if (showThreatArrow && threatMoveUci && threatMoveUci.length >= 4) {
+      list.push({ uci: threatMoveUci, color: 'red' });
+    }
+    return list;
+  }, [
+    showBestMoveArrow,
+    bestMoveUci,
+    showThreatArrow,
+    threatMoveUci,
+    showIdeaArrow,
+    ideaMoveUci,
+  ]);
 
   const badgePos =
     moveCategory && moveBadgeSquare ? getBadgePosition(moveBadgeSquare, flipped) : null;
@@ -243,50 +253,8 @@ export function ChessBoard({
           </div>
         )}
 
-        {/* Best-move arrow overlay */}
-        {arrow && (
-          <svg
-            viewBox="0 0 8 8"
-            className="pointer-events-none absolute inset-0 z-20 w-full h-full"
-            aria-hidden="true"
-          >
-            <defs>
-              <marker
-                id="best-move-arrowhead"
-                markerWidth="3"
-                markerHeight="3"
-                refX="1.9"
-                refY="1.5"
-                orient="auto"
-              >
-                <polygon points="0 0, 3 1.5, 0 3" fill="rgba(46, 196, 118, 0.88)" />
-              </marker>
-            </defs>
-            {(() => {
-              const dx = arrow.to.x - arrow.from.x;
-              const dy = arrow.to.y - arrow.from.y;
-              const len = Math.hypot(dx, dy) || 1;
-              const shortenEnd = 0.3;
-              const startOffset = 0.14;
-              const x1 = arrow.from.x + (dx / len) * startOffset;
-              const y1 = arrow.from.y + (dy / len) * startOffset;
-              const x2 = arrow.to.x - (dx / len) * shortenEnd;
-              const y2 = arrow.to.y - (dy / len) * shortenEnd;
-              return (
-                <line
-                  x1={x1}
-                  y1={y1}
-                  x2={x2}
-                  y2={y2}
-                  stroke="rgba(46, 196, 118, 0.78)"
-                  strokeWidth="0.14"
-                  strokeLinecap="round"
-                  markerEnd="url(#best-move-arrowhead)"
-                />
-              );
-            })()}
-          </svg>
-        )}
+        {/* Color-coded Chess.com-style Best-Move, Threat & Idea arrows */}
+        <BoardArrowsOverlay arrows={arrows} flipped={flipped} idPrefix="chessboard" />
 
         {/* Classification badge anchored cleanly inside the corner of the destination square */}
         {badgePos && badgeMeta && (

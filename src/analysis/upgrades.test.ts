@@ -333,3 +333,86 @@ test('buildLineReplaySteps expands legal PV steps and generateCoachInsight expla
   assert.ok(insight.explanation.includes('d4'));
 });
 
+import {
+  buildNullMoveThreatFen,
+  detectTacticalThreats,
+  interpretEngineThreat,
+} from './threats';
+import {
+  getGameTheoryStatus,
+  getOpeningExplorerData,
+} from './openingExplorer';
+import { Chess } from 'chess.js';
+
+test('threats detects mate-in-1 and undefended piece threats while returning null when in check', () => {
+  // Scholar's mate setup: Black just played Nc6 after Qh5, now it's White's turn?
+  // Wait: suppose White played Qh5 and Bc4, and Black played ...g6?? No, suppose Black is to move after 1. e4 e5 2. Bc4 Nc6 3. Qh5 -> Black is to move, White threatens Qxf7#
+  const afterQh5 = new Chess();
+  afterQh5.move('e4');
+  afterQh5.move('e5');
+  afterQh5.move('Bc4');
+  afterQh5.move('Nc6');
+  afterQh5.move('Qh5');
+  const threat = detectTacticalThreats(afterQh5.fen());
+  assert.ok(threat);
+  assert.equal(threat.uci, 'h5f7');
+  assert.equal(threat.severity, 'mate');
+
+  // When side to move is in check, null-move FEN must return null
+  const inCheck = new Chess('rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR w KQkq - 0 1');
+  void inCheck;
+  const checkPos = new Chess();
+  checkPos.move('e4');
+  checkPos.move('f6');
+  checkPos.move('Qh5+');
+  assert.equal(buildNullMoveThreatFen(checkPos.fen()), null);
+  assert.equal(detectTacticalThreats(checkPos.fen()), null);
+
+  // Starting position has no immediate red threat
+  assert.equal(detectTacticalThreats(new Chess().fen()), null);
+
+  // Engine mate threat interpretation
+  const engineThreat = interpretEngineThreat(afterQh5.fen(), {
+    fen: buildNullMoveThreatFen(afterQh5.fen())!,
+    depth: 9,
+    sideToMove: 'w',
+    lines: [],
+    bestMoveUci: 'h5f7',
+    score: { cp: null, mate: 1 },
+    whiteEp: 1,
+  });
+  assert.ok(engineThreat);
+  assert.equal(engineThreat.uci, 'h5f7');
+  assert.equal(engineThreat.severity, 'mate');
+});
+
+test('openingExplorer returns WDL book moves, supports transpositions, and tracks theory departure', () => {
+  const startExplorer = getOpeningExplorerData(new Chess().fen());
+  assert.equal(startExplorer.inBook, true);
+  assert.ok(startExplorer.moves.length >= 4);
+  assert.equal(startExplorer.moves[0].san, 'e4');
+  for (const m of startExplorer.moves) {
+    assert.equal(m.whiteWinPct + m.drawPct + m.blackWinPct, 100);
+  }
+
+  // Italian Game transposition (1. e4 e5 2. Bc4 Nc6 3. Nf3 == 1. e4 e5 2. Nf3 Nc6 3. Bc4)
+  const transposed = new Chess();
+  transposed.move('e4');
+  transposed.move('e5');
+  transposed.move('Bc4');
+  transposed.move('Nc6');
+  transposed.move('Nf3');
+  const italianExplorer = getOpeningExplorerData(transposed.fen());
+  assert.equal(italianExplorer.inBook, true);
+  assert.ok(italianExplorer.currentOpening?.name.includes('Italienisch'));
+
+  // Theory departure tracking
+  const parsed = parsePgnGame('1. e4 e5 2. Nf3 Nc6 3. Bc4 h6');
+  const theory = getGameTheoryStatus(parsed.moves, 5);
+  assert.equal(theory.inTheoryAtCurrentPly, false);
+  assert.equal(theory.lastBookPly, 4);
+  assert.equal(theory.departurePly, 5);
+  assert.ok(theory.departureMoveLabel?.includes('h6'));
+});
+
+

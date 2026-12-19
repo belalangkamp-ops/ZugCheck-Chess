@@ -6,6 +6,7 @@ import { needsPromotion } from '../game/chessRules';
 import { squareToBoardGridCoords } from '../game/pieceAnimation';
 import { usePieceSlideAnimation } from '../game/usePieceSlideAnimation';
 import { useBoardTheme } from '../lib/BoardThemeContext';
+import { BoardArrowsOverlay, type BoardArrowSpec } from './BoardArrowsOverlay';
 
 interface PlayableBoardProps {
   fen: string;
@@ -16,6 +17,10 @@ interface PlayableBoardProps {
   disabled?: boolean;
   bestMoveUci?: string | null;
   showBestMoveArrow?: boolean;
+  threatMoveUci?: string | null;
+  showThreatArrow?: boolean;
+  ideaMoveUci?: string | null;
+  showIdeaArrow?: boolean;
   hintSquare?: string | null;
   moveBadgeCategory?: MoveCategory | null;
   moveBadgeSquare?: string | null;
@@ -31,19 +36,6 @@ const PROMO_PIECES: Array<{ type: PieceSymbol; label: string }> = [
   { type: 'n', label: 'Springer' },
 ];
 
-function squareToBoardCenter(
-  square: string,
-  flipped: boolean
-): { x: number; y: number } | null {
-  if (!square || square.length < 2) return null;
-  const fileIdx = FILES.indexOf(square[0]);
-  const rankIdx = RANKS.indexOf(square[1]);
-  if (fileIdx === -1 || rankIdx === -1) return null;
-  const col = flipped ? 7 - fileIdx : fileIdx;
-  const row = flipped ? 7 - rankIdx : rankIdx;
-  return { x: col + 0.5, y: row + 0.5 };
-}
-
 /**
  * Interactive playable chessboard supporting click-to-move, selectable themes,
  * legal destination indicators, capture rings, last-move highlight, check glow,
@@ -57,6 +49,10 @@ export function PlayableBoard({
   disabled = false,
   bestMoveUci = null,
   showBestMoveArrow = false,
+  threatMoveUci = null,
+  showThreatArrow = false,
+  ideaMoveUci = null,
+  showIdeaArrow = false,
   hintSquare = null,
   moveBadgeCategory = null,
   moveBadgeSquare = null,
@@ -117,14 +113,26 @@ export function PlayableBoard({
   const canMoveNow =
     !disabled && movableColor !== null && chess.turn() === movableColor;
 
-  const arrow = useMemo(() => {
-    if (!showBestMoveArrow || !bestMoveUci || bestMoveUci.length < 4) return null;
-    const from = squareToBoardCenter(bestMoveUci.slice(0, 2), flipped);
-    const to = squareToBoardCenter(bestMoveUci.slice(2, 4), flipped);
-    if (!from || !to) return null;
-    if (from.x === to.x && from.y === to.y) return null;
-    return { from, to };
-  }, [showBestMoveArrow, bestMoveUci, flipped]);
+  const arrows = useMemo<BoardArrowSpec[]>(() => {
+    const list: BoardArrowSpec[] = [];
+    if (showIdeaArrow && ideaMoveUci && ideaMoveUci.length >= 4) {
+      list.push({ uci: ideaMoveUci, color: 'orange' });
+    }
+    if (showBestMoveArrow && bestMoveUci && bestMoveUci.length >= 4) {
+      list.push({ uci: bestMoveUci, color: 'green' });
+    }
+    if (showThreatArrow && threatMoveUci && threatMoveUci.length >= 4) {
+      list.push({ uci: threatMoveUci, color: 'red' });
+    }
+    return list;
+  }, [
+    showBestMoveArrow,
+    bestMoveUci,
+    showThreatArrow,
+    threatMoveUci,
+    showIdeaArrow,
+    ideaMoveUci,
+  ]);
 
   const badgePos =
     moveBadgeCategory && moveBadgeSquare
@@ -327,48 +335,8 @@ export function PlayableBoard({
           </div>
         )}
 
-        {/* Hint best-move arrow overlay (Retry mode) */}
-        {arrow && (
-          <svg
-            viewBox="0 0 8 8"
-            className="pointer-events-none absolute inset-0 z-20 w-full h-full"
-            aria-hidden="true"
-          >
-            <defs>
-              <marker
-                id="playable-best-arrowhead"
-                markerWidth="3"
-                markerHeight="3"
-                refX="1.9"
-                refY="1.5"
-                orient="auto"
-              >
-                <polygon points="0 0, 3 1.5, 0 3" fill="rgba(46, 196, 118, 0.9)" />
-              </marker>
-            </defs>
-            {(() => {
-              const dx = arrow.to.x - arrow.from.x;
-              const dy = arrow.to.y - arrow.from.y;
-              const len = Math.hypot(dx, dy) || 1;
-              const x1 = arrow.from.x + (dx / len) * 0.14;
-              const y1 = arrow.from.y + (dy / len) * 0.14;
-              const x2 = arrow.to.x - (dx / len) * 0.3;
-              const y2 = arrow.to.y - (dy / len) * 0.3;
-              return (
-                <line
-                  x1={x1}
-                  y1={y1}
-                  x2={x2}
-                  y2={y2}
-                  stroke="rgba(46, 196, 118, 0.84)"
-                  strokeWidth="0.14"
-                  strokeLinecap="round"
-                  markerEnd="url(#playable-best-arrowhead)"
-                />
-              );
-            })()}
-          </svg>
-        )}
+        {/* Color-coded Chess.com-style Best-Move, Threat & Idea arrows */}
+        <BoardArrowsOverlay arrows={arrows} flipped={flipped} idPrefix="playable" />
 
         {/* Optional classification badge (Retry feedback) */}
         {badgePos && badgeMeta && (

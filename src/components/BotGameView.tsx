@@ -28,18 +28,29 @@ import { GameResultOverlay } from './GameResultOverlay';
 
 type ColorChoice = 'w' | 'b' | 'random';
 
+export interface BotPracticeSetup {
+  fen: string;
+  playerColor: Color;
+  label?: string;
+}
+
 interface BotGameViewProps {
   soundEnabled: boolean;
   defaultFlipped: boolean;
+  initialPractice?: BotPracticeSetup | null;
+  onClearPractice?: () => void;
   onAnalyzePgn: (pgn: string, ownColor?: Color) => void;
   onBackHome: () => void;
 }
 
 const ELO_PRESETS = [400, 850, 1200, 1600, 2000, 2400];
+const STANDARD_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
 export function BotGameView({
   soundEnabled,
   defaultFlipped,
+  initialPractice = null,
+  onClearPractice,
   onAnalyzePgn,
   onBackHome,
 }: BotGameViewProps) {
@@ -104,6 +115,44 @@ export function BotGameView({
       engineRef.current = null;
     };
   }, [cleanupBot]);
+
+  const startFromCustomPractice = useCallback(
+    (practice: BotPracticeSetup) => {
+      cleanupBot();
+      let instance: Chess;
+      try {
+        instance = new Chess(practice.fen);
+      } catch {
+        instance = new Chess();
+      }
+      if (practice.fen.trim() !== STANDARD_FEN) {
+        instance.header('SetUp', '1');
+        instance.header('FEN', instance.fen());
+      }
+      chessRef.current = instance;
+      lastPlayerMoveRef.current = null;
+
+      const tc = getTimeControl('none');
+      setTimeControlId('none');
+      setPlayerColor(practice.playerColor);
+      setFlipped(practice.playerColor === 'b');
+      setFen(instance.fen());
+      setMovesSan([]);
+      setLastMove(null);
+      setOutcome(null);
+      setDrawMessage(null);
+      setWhiteTimeMs(tc.initialMs);
+      setBlackTimeMs(tc.initialMs);
+      setPhase('playing');
+    },
+    [cleanupBot]
+  );
+
+  useEffect(() => {
+    if (initialPractice) {
+      startFromCustomPractice(initialPractice);
+    }
+  }, [initialPractice, startFromCustomPractice]);
 
   const finishGame = useCallback(
     (finalOutcome: GameOutcome) => {
@@ -318,6 +367,7 @@ export function BotGameView({
     }
     setEloError(null);
     cleanupBot();
+    onClearPractice?.();
 
     const chosenColor: Color =
       colorChoice === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : colorChoice;
@@ -584,19 +634,66 @@ export function BotGameView({
       {/* Controls & Moves Column */}
       <aside className="studio-panel flex flex-col rounded-2xl h-[440px] lg:h-[600px] overflow-hidden">
         <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between gap-2">
-          <div className="text-sm font-semibold text-[#F4F6FC]">
-            Bot · Elo {botElo}
+          <div className="min-w-0">
+            <div className="text-sm font-semibold text-[#F4F6FC] truncate">
+              Bot · Elo {botElo}
+            </div>
+            {initialPractice && (
+              <div
+                className="text-[11px] text-cyan-300 truncate"
+                data-testid="bot-practice-badge"
+              >
+                Übungsstellung{initialPractice.label ? ` · ${initialPractice.label}` : ''}
+              </div>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={() => setFlipped((f) => !f)}
-            aria-label="Brett drehen"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-white/10 bg-white/[0.04] text-xs text-[#D8E0F0] hover:bg-white/[0.08] transition-colors"
-          >
-            <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
-            Drehen
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {initialPractice && (
+              <button
+                type="button"
+                onClick={() => startFromCustomPractice(initialPractice)}
+                className="px-2 py-1 rounded-lg border border-cyan-400/35 bg-cyan-500/12 text-[11px] font-medium text-cyan-100 hover:bg-cyan-500/20 transition-colors"
+                title="Übungsstellung zurücksetzen"
+              >
+                Neu ab Stellung
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setFlipped((f) => !f)}
+              aria-label="Brett drehen"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-white/10 bg-white/[0.04] text-xs text-[#D8E0F0] hover:bg-white/[0.08] transition-colors"
+            >
+              <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
+              Drehen
+            </button>
+          </div>
         </div>
+
+        {initialPractice && (
+          <div className="px-4 py-2 border-b border-white/[0.07] bg-white/[0.02] flex items-center justify-between gap-2 text-xs">
+            <span className="text-[#98A3BA]">Bot-Stärke anpassen:</span>
+            <div className="flex items-center gap-1">
+              {[800, 1200, 1600, 2000].map((elo) => (
+                <button
+                  key={elo}
+                  type="button"
+                  onClick={() => {
+                    setBotElo(elo);
+                    setEloInput(String(elo));
+                  }}
+                  className={`px-2 py-0.5 rounded font-mono text-[11px] transition-colors ${
+                    botElo === elo
+                      ? 'bg-indigo-500/30 border border-indigo-400/55 text-white font-semibold'
+                      : 'bg-white/[0.04] border border-white/10 text-[#98A3BA] hover:text-white'
+                  }`}
+                >
+                  {elo}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="dark-scroll flex-1 overflow-y-auto px-3 py-2">
           {moveRows.length === 0 ? (
@@ -655,8 +752,17 @@ export function BotGameView({
           whiteName={whiteName}
           blackName={blackName}
           onAnalyze={handleAnalyze}
-          onPlayAgain={() => setPhase('setup')}
-          onBackHome={onBackHome}
+          onPlayAgain={() => {
+            if (initialPractice) {
+              startFromCustomPractice(initialPractice);
+            } else {
+              setPhase('setup');
+            }
+          }}
+          onBackHome={() => {
+            onClearPractice?.();
+            onBackHome();
+          }}
         />
       )}
     </div>

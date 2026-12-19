@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { ChessAnalysis } from './components/ChessAnalysis';
 import { HomeView } from './components/HomeView';
-import { BotGameView } from './components/BotGameView';
+import { BotGameView, type BotPracticeSetup } from './components/BotGameView';
 import { OnlineGameView } from './components/OnlineGameView';
 import { SpectatorView } from './components/SpectatorView';
 import { SettingsView } from './components/SettingsView';
@@ -48,6 +48,7 @@ export default function App() {
     pgn: string;
     ownColor?: Color;
   } | null>(null);
+  const [botPractice, setBotPractice] = useState<BotPracticeSetup | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -120,10 +121,17 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handlePracticeFromPosition = (fen: string, playerColor: Color, label?: string) => {
+    setBotPractice({ fen, playerColor, label });
+    setView('bot');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleBackHome = () => {
     setView('home');
     setActiveOnlineGame(null);
     setSpectateGame(null);
+    setBotPractice(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -243,7 +251,10 @@ export default function App() {
         {view === 'home' && (
           <HomeView
             profile={profile}
-            onOpenBot={() => setView('bot')}
+            onOpenBot={() => {
+              setBotPractice(null);
+              setView('bot');
+            }}
             onOpenOnline={() => {
               setActiveOnlineGame(null);
               setView('online');
@@ -265,6 +276,8 @@ export default function App() {
           <BotGameView
             soundEnabled={soundEnabled}
             defaultFlipped={defaultFlipped}
+            initialPractice={botPractice}
+            onClearPractice={() => setBotPractice(null)}
             onAnalyzePgn={handleAnalyzePgn}
             onBackHome={handleBackHome}
           />
@@ -290,7 +303,11 @@ export default function App() {
         )}
 
         {view === 'analysis' && (
-          <ChessAnalysis ref={analysisRef} soundEnabled={soundEnabled} />
+          <ChessAnalysis
+            ref={analysisRef}
+            soundEnabled={soundEnabled}
+            onPracticeFromPosition={handlePracticeFromPosition}
+          />
         )}
 
         {view === 'settings' && (
