@@ -29,7 +29,7 @@ export function EvaluationBar({ score, sideToMove, flipped }: EvaluationBarProps
 
   return (
     <div
-      className="relative w-7 sm:w-8 shrink-0 rounded-[4px] overflow-hidden border border-[#2D333D] bg-[#20242A] select-none"
+      className="relative w-7 sm:w-8 shrink-0 rounded-lg overflow-hidden border border-white/12 bg-[#141722] select-none shadow-[0_12px_30px_rgba(0,0,0,0.42)]"
       role="meter"
       aria-label={`Bewertung: ${label}`}
       aria-valuemin={0}
@@ -39,18 +39,18 @@ export function EvaluationBar({ score, sideToMove, flipped }: EvaluationBarProps
     >
       {/* White advantage fill (compositor-only translateY) */}
       <div
-        className="absolute inset-x-0 top-0 bg-[#E6E4DD] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
+        className="absolute inset-x-0 top-0 bg-gradient-to-b from-[#F5F7FC] to-[#DFE5F2] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
         style={whiteTopStyle}
       />
 
       {/* Midline tick */}
-      <div className="pointer-events-none absolute inset-x-0 top-1/2 h-px bg-[#7FA650]/45" />
+      <div className="pointer-events-none absolute inset-x-0 top-1/2 h-px bg-[#8B5CF6]/55" />
 
       {/* Score label positioned inside the winning side */}
       <div
         className={`pointer-events-none absolute inset-x-0 flex justify-center font-mono text-[10px] font-semibold leading-none tracking-tight ${
           labelAtTop ? 'top-1.5' : 'bottom-1.5'
-        } ${isWhiteWinning ? 'text-[#181B20]' : 'text-[#ECEFF4]'}`}
+        } ${isWhiteWinning ? 'text-[#0E1017]' : 'text-[#F2F4F9]'}`}
       >
         {label}
       </div>

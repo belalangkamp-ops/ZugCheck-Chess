@@ -58,41 +58,41 @@ export function AuthModal({ onClose, onAuthenticated }: AuthModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-[2px] p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 backdrop-blur-md p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="auth-modal-title"
     >
-      <div className="w-full max-w-sm rounded-[4px] border border-[#2F3640] bg-[#181B20] p-6 shadow-2xl space-y-4">
+      <div className="rgb-card w-full max-w-sm rounded-2xl p-6 space-y-4">
         <div className="flex items-center justify-between gap-2">
-          <h2 id="auth-modal-title" className="font-display text-lg font-semibold text-[#F2F5F0]">
+          <h2 id="auth-modal-title" className="font-display text-lg font-semibold text-[#F6F8FC]">
             {mode === 'login' ? 'Anmelden' : 'Konto erstellen'}
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Schließen"
-            className="p-1 rounded-[4px] text-[#8B94A3] hover:text-[#F2F5F0] hover:bg-[#22272F]"
+            className="p-1.5 rounded-lg text-[#9AA4B8] hover:text-[#F6F8FC] hover:bg-white/[0.08] transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {!isSupabaseConfigured ? (
-          <div className="space-y-3 text-sm text-[#B8C0CC]">
+          <div className="space-y-3 text-sm text-[#C8D1E2]">
             <p>
               Für Online-Konten, Google-Login, Freunde und Echtzeit-Partien wird Supabase benötigt.
             </p>
-            <p className="text-xs text-[#8B94A3]">
-              Trage <span className="font-mono text-[#D6DCE5]">VITE_SUPABASE_URL</span> und{' '}
-              <span className="font-mono text-[#D6DCE5]">VITE_SUPABASE_ANON_KEY</span> in deine{' '}
-              <span className="font-mono text-[#D6DCE5]">.env</span> (bzw. GitHub Actions Variable/Secret) ein und führe{' '}
-              <span className="font-mono text-[#D6DCE5]">supabase/setup.sql</span> aus.
+            <p className="text-xs text-[#9AA4B8] leading-relaxed">
+              Trage <span className="font-mono text-[#E0E7FF]">VITE_SUPABASE_URL</span> und{' '}
+              <span className="font-mono text-[#E0E7FF]">VITE_SUPABASE_ANON_KEY</span> in deine{' '}
+              <span className="font-mono text-[#E0E7FF]">.env</span> (bzw. GitHub Actions Variable/Secret) ein und führe{' '}
+              <span className="font-mono text-[#E0E7FF]">supabase/setup.sql</span> aus.
             </p>
             <button
               type="button"
               onClick={onClose}
-              className="w-full py-2 rounded-[4px] border border-[#2D333D] bg-[#14171C] text-xs font-medium text-[#E8ECF1] hover:bg-[#22272F]"
+              className="w-full py-2.5 rounded-xl border border-white/12 bg-white/[0.05] text-xs font-medium text-[#F2F4F9] hover:bg-white/[0.1] transition-colors"
             >
               Verstanden
             </button>
@@ -103,34 +103,34 @@ export function AuthModal({ onClose, onAuthenticated }: AuthModalProps) {
               type="button"
               onClick={() => void handleGoogleSignIn()}
               disabled={oauthLoading || loading}
-              className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-[4px] border border-[#323A46] bg-[#1E232A] text-sm font-medium text-[#F2F5F0] hover:bg-[#262C35] disabled:opacity-60 transition-colors"
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl border border-white/14 bg-white/[0.06] text-sm font-medium text-[#F6F8FC] hover:bg-white/[0.11] disabled:opacity-60 transition-colors"
             >
               {oauthLoading ? (
                 <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
               ) : (
-                <span className="font-semibold text-[#7FB3F0]" aria-hidden="true">G</span>
+                <span className="font-semibold text-[#7DD3FC]" aria-hidden="true">G</span>
               )}
               Mit Google fortfahren
             </button>
 
-            <div className="flex items-center gap-2 text-[11px] text-[#6E7785]">
-              <span className="h-px flex-1 bg-[#262B33]" />
+            <div className="flex items-center gap-2 text-[11px] text-[#737E94]">
+              <span className="h-px flex-1 bg-white/[0.08]" />
               <span>oder per E-Mail</span>
-              <span className="h-px flex-1 bg-[#262B33]" />
+              <span className="h-px flex-1 bg-white/[0.08]" />
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-3">
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-[4px] bg-[#121417] border border-[#262B33]">
+              <div className="studio-well grid grid-cols-2 gap-1 p-1 rounded-xl">
                 <button
                   type="button"
                   onClick={() => {
                     setMode('login');
                     setError(null);
                   }}
-                  className={`py-1.5 text-xs font-medium rounded-[3px] transition-colors ${
+                  className={`py-1.5 text-xs font-medium rounded-lg transition-all ${
                     mode === 'login'
-                      ? 'bg-[#252B33] text-[#F2F5F0]'
-                      : 'text-[#8B94A3] hover:text-[#E8ECF1]'
+                      ? 'bg-white/[0.12] text-[#F6F8FC]'
+                      : 'text-[#8D98AD] hover:text-[#F2F4F9]'
                   }`}
                 >
                   Anmelden
@@ -141,10 +141,10 @@ export function AuthModal({ onClose, onAuthenticated }: AuthModalProps) {
                     setMode('signup');
                     setError(null);
                   }}
-                  className={`py-1.5 text-xs font-medium rounded-[3px] transition-colors ${
+                  className={`py-1.5 text-xs font-medium rounded-lg transition-all ${
                     mode === 'signup'
-                      ? 'bg-[#252B33] text-[#F2F5F0]'
-                      : 'text-[#8B94A3] hover:text-[#E8ECF1]'
+                      ? 'bg-white/[0.12] text-[#F6F8FC]'
+                      : 'text-[#8D98AD] hover:text-[#F2F4F9]'
                   }`}
                 >
                   Registrieren
@@ -153,7 +153,7 @@ export function AuthModal({ onClose, onAuthenticated }: AuthModalProps) {
 
               {mode === 'signup' && (
                 <div className="space-y-1">
-                  <label htmlFor="auth-username" className="text-xs text-[#9AA4B2]">
+                  <label htmlFor="auth-username" className="text-xs text-[#9AA4B8]">
                     Eindeutiger Benutzername
                   </label>
                   <input
@@ -163,13 +163,13 @@ export function AuthModal({ onClose, onAuthenticated }: AuthModalProps) {
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="z. B. LukasChess"
-                    className="w-full rounded-[4px] border border-[#2D333D] bg-[#121417] px-3 py-2 text-sm text-[#E8ECF1] focus:border-[#7FA650] focus:outline-none"
+                    className="studio-well w-full rounded-xl px-3 py-2 text-sm text-[#F2F4F9] focus:border-[#6366F1] focus:outline-none"
                   />
                 </div>
               )}
 
               <div className="space-y-1">
-                <label htmlFor="auth-email" className="text-xs text-[#9AA4B2]">
+                <label htmlFor="auth-email" className="text-xs text-[#9AA4B8]">
                   E-Mail
                 </label>
                 <input
@@ -179,12 +179,12 @@ export function AuthModal({ onClose, onAuthenticated }: AuthModalProps) {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@beispiel.de"
-                  className="w-full rounded-[4px] border border-[#2D333D] bg-[#121417] px-3 py-2 text-sm text-[#E8ECF1] focus:border-[#7FA650] focus:outline-none"
+                  className="studio-well w-full rounded-xl px-3 py-2 text-sm text-[#F2F4F9] focus:border-[#6366F1] focus:outline-none"
                 />
               </div>
 
               <div className="space-y-1">
-                <label htmlFor="auth-password" className="text-xs text-[#9AA4B2]">
+                <label htmlFor="auth-password" className="text-xs text-[#9AA4B8]">
                   Passwort
                 </label>
                 <input
@@ -195,12 +195,12 @@ export function AuthModal({ onClose, onAuthenticated }: AuthModalProps) {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Mindestens 6 Zeichen"
-                  className="w-full rounded-[4px] border border-[#2D333D] bg-[#121417] px-3 py-2 text-sm text-[#E8ECF1] focus:border-[#7FA650] focus:outline-none"
+                  className="studio-well w-full rounded-xl px-3 py-2 text-sm text-[#F2F4F9] focus:border-[#6366F1] focus:outline-none"
                 />
               </div>
 
               {error && (
-                <div role="alert" className="text-xs text-[#F0A4A2] break-words">
+                <div role="alert" className="text-xs text-[#FCA5A5] break-words">
                   {error}
                 </div>
               )}
@@ -208,7 +208,7 @@ export function AuthModal({ onClose, onAuthenticated }: AuthModalProps) {
               <button
                 type="submit"
                 disabled={loading || oauthLoading}
-                className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-[4px] bg-[#7FA650] text-sm font-semibold text-[#111510] hover:bg-[#8FB85C] disabled:opacity-60 transition-colors"
+                className="rgb-btn-primary w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold disabled:opacity-60"
               >
                 {loading && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
                 {mode === 'login' ? 'Anmelden' : 'Konto erstellen'}

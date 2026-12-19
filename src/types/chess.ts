@@ -80,7 +80,7 @@ export const CATEGORY_META: Record<MoveCategory, CategoryMeta> = {
   },
   great: {
     id: 'great',
-    label: 'Stark',
+    label: 'Großartig',
     symbol: '!',
     color: '#5C9BE6',
     bgTint: 'rgba(92, 155, 230, 0.16)',
@@ -255,10 +255,19 @@ export interface ParsedGame {
   openingName?: string;
 }
 
+export type GamePhaseId = 'opening' | 'middlegame' | 'endgame';
+
+export interface PhaseAccuracyStats {
+  accuracy: number | null;
+  moveCount: number;
+}
+
 export interface SideSummary {
   accuracy: number;
+  estimatedElo: number;
   counts: Record<MoveCategory, number>;
   avgEpLoss: number;
+  phases: Record<GamePhaseId, PhaseAccuracyStats>;
 }
 
 export interface GameAnalysisSummary {
@@ -275,7 +284,11 @@ export interface ChessAnalysisOptions {
  * Clean imperative interface for Part 2 (connecting game mode directly to analysis).
  */
 export interface ChessAnalysisHandle {
-  loadAndAnalyzePGN: (pgnString: string, profileId?: AnalysisProfileId) => Promise<void>;
+  loadAndAnalyzePGN: (
+    pgnString: string,
+    profileId?: AnalysisProfileId,
+    colorFilter?: Color | 'all'
+  ) => Promise<void>;
   loadPGN: (pgnString: string) => boolean;
   cancelAnalysis: () => void;
   goToPly: (ply: number) => void;

@@ -2,13 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, type Color, type PieceSymbol } from 'chess.js';
 import { Flag, Handshake, Play, RotateCw } from 'lucide-react';
 import { StockfishEngine } from '../engine/stockfishWorker';
+import { calculateEpLoss } from '../analysis/expectedPoints';
 import {
+  calculateAdaptiveBotThinkMs,
+  classifyPlayerMoveQualityFromEpLoss,
   getBotStrengthConfig,
-  getNaturalThinkDelayMs,
   MAX_BOT_ELO,
   MIN_BOT_ELO,
   parseBotElo,
   sanitizeIntegerEloInput,
+  type PlayerMoveQuality,
 } from '../engine/botConfig';
 import {
   detectGameOutcome,
@@ -19,7 +22,7 @@ import {
   type GameOutcome,
 } from '../game/chessRules';
 import type { TimeControlId } from '../lib/supabase';
-import { playChessSound } from '../utils/sound';
+import { getChessMoveSoundType, playChessSound } from '../utils/sound';
 import { PlayableBoard } from './PlayableBoard';
 import { GameResultOverlay } from './GameResultOverlay';
 
@@ -28,7 +31,7 @@ type ColorChoice = 'w' | 'b' | 'random';
 interface BotGameViewProps {
   soundEnabled: boolean;
   defaultFlipped: boolean;
-  onAnalyzePgn: (pgn: string) => void;
+  onAnalyzePgn: (pgn: string, ownColor?: Color) => void;
   onBackHome: () => void;
 }
 
@@ -63,6 +66,18 @@ export function BotGameView({
   const engineRef = useRef<StockfishEngine | null>(null);
   const botAbortRef = useRef<AbortController | null>(null);
   const botDelayTimerRef = useRef<number | null>(null);
+  const clocksRef = useRef<{ w: number | null; b: number | null }>({
+    w: 600_000,
+    b: 600_000,
+  });
+  clocksRef.current = { w: whiteTimeMs, b: blackTimeMs };
+  const lastPlayerMoveRef = useRef<{
+    fenBefore: string;
+    fenAfter: string;
+    uci: string;
+    wasCapture: boolean;
+    wasCheck: boolean;
+  } | null>(null);
 
   const preset = useMemo(() => getTimeControl(timeControlId), [timeControlId]);
   const botConfig = useMemo(() => getBotStrengthConfig(botElo), [botElo]);
@@ -139,6 +154,7 @@ export function BotGameView({
     (from: string, to: string, promotion?: PieceSymbol): boolean => {
       const chess = chessRef.current;
       const mover = chess.turn();
+      const fenBefore = chess.fen();
       let executed;
       try {
         executed = chess.move({ from, to, promotion });
@@ -146,6 +162,16 @@ export function BotGameView({
         return false;
       }
       if (!executed) return false;
+
+      if (mover === playerColor) {
+        lastPlayerMoveRef.current = {
+          fenBefore,
+          fenAfter: chess.fen(),
+          uci: `${executed.from}${executed.to}${executed.promotion ?? ''}`,
+          wasCapture: Boolean(executed.captured),
+          wasCheck: chess.inCheck(),
+        };
+      }
 
       // Apply increment
       if (preset.incrementMs > 0) {
@@ -161,22 +187,16 @@ export function BotGameView({
       setLastMove({ from: executed.from, to: executed.to });
       setDrawMessage(null);
 
+      playChessSound(getChessMoveSoundType(executed), soundEnabled);
+
       const gameOutcome = detectGameOutcome(chess);
       if (gameOutcome) {
         finishGame(gameOutcome);
-      } else if (chess.inCheck()) {
-        playChessSound('check', soundEnabled);
-      } else if (executed.flags.includes('k') || executed.flags.includes('q')) {
-        playChessSound('castle', soundEnabled);
-      } else if (executed.captured) {
-        playChessSound('capture', soundEnabled);
-      } else {
-        playChessSound('move', soundEnabled);
       }
 
       return true;
     },
-    [finishGame, preset.incrementMs, soundEnabled]
+    [finishGame, playerColor, preset.incrementMs, soundEnabled]
   );
 
   // Trigger Stockfish bot move whenever it is the bot's turn
@@ -189,13 +209,68 @@ export function BotGameView({
     setBotThinking(true);
 
     const thinkStarted = performance.now();
-    const targetDelayMs = getNaturalThinkDelayMs(botConfig);
+    const chessSnapshot = chessRef.current;
+    const plyCount = chessSnapshot.history().length;
+    const legalMovesCount = chessSnapshot.moves().length;
+    const inCheckNow = chessSnapshot.inCheck();
+    const hasQueens = chessSnapshot
+      .board()
+      .some((row) => row.some((sq) => sq && sq.type === 'q'));
+    const botClockNow = botColor === 'w' ? clocksRef.current.w : clocksRef.current.b;
+    const playerMoveInfo = lastPlayerMoveRef.current;
 
     const runBot = async () => {
       try {
         if (!engineRef.current) {
           engineRef.current = new StockfishEngine();
         }
+
+        // Assess how challenging the player's last move was (fast shallow check)
+        let playerMoveQuality: PlayerMoveQuality = 'neutral';
+        if (playerMoveInfo && (botClockNow === null || botClockNow > 7_000)) {
+          try {
+            const evalBefore = await engineRef.current.analyzePosition(
+              playerMoveInfo.fenBefore,
+              { depth: 7, movetimeMs: 110, multiPv: 1, signal: controller.signal }
+            );
+            if (controller.signal.aborted) return;
+
+            const wasEngineBest = evalBefore.bestMoveUci === playerMoveInfo.uci;
+            if (wasEngineBest) {
+              playerMoveQuality = 'strong';
+            } else {
+              const evalAfter = await engineRef.current.analyzePosition(
+                playerMoveInfo.fenAfter,
+                { depth: 7, movetimeMs: 110, multiPv: 1, signal: controller.signal }
+              );
+              if (controller.signal.aborted) return;
+              const epLoss = calculateEpLoss(
+                evalBefore.whiteEp,
+                evalAfter.whiteEp,
+                playerColor
+              );
+              playerMoveQuality = classifyPlayerMoveQualityFromEpLoss(epLoss, false);
+            }
+          } catch (evalErr) {
+            if (evalErr instanceof DOMException && evalErr.name === 'AbortError') {
+              return;
+            }
+            playerMoveQuality = 'neutral';
+          }
+        }
+
+        const targetDelayMs = calculateAdaptiveBotThinkMs({
+          ply: plyCount,
+          timeControl: timeControlId,
+          botClockMs: botClockNow,
+          legalMovesCount,
+          inCheck: inCheckNow,
+          lastMoveWasCapture: playerMoveInfo?.wasCapture ?? false,
+          lastMoveWasCheck: playerMoveInfo?.wasCheck ?? false,
+          hasQueens,
+          playerMoveQuality,
+        });
+
         const chosenUci = await engineRef.current.chooseBotMove(
           chessRef.current.fen(),
           botConfig,
@@ -232,7 +307,7 @@ export function BotGameView({
         botDelayTimerRef.current = null;
       }
     };
-  }, [phase, outcome, fen, botColor, botConfig, applyMoveInternal]);
+  }, [phase, outcome, fen, botColor, botConfig, playerColor, timeControlId, applyMoveInternal]);
 
   const startGame = (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -249,6 +324,7 @@ export function BotGameView({
     const tc = getTimeControl(timeControlId);
 
     chessRef.current = new Chess();
+    lastPlayerMoveRef.current = null;
     setBotElo(parsed.value);
     setPlayerColor(chosenColor);
     setFlipped(chosenColor === 'b');
@@ -297,7 +373,7 @@ export function BotGameView({
       outcome,
       `Bot-Partie (Elo ${botElo})`
     );
-    onAnalyzePgn(pgn);
+    onAnalyzePgn(pgn, playerColor);
   };
 
   if (phase === 'setup') {
@@ -308,16 +384,16 @@ export function BotGameView({
     return (
       <section
         aria-labelledby="bot-setup-heading"
-        className="max-w-xl mx-auto rounded-[4px] border border-[#262B33] bg-[#181B20] p-6 space-y-6"
+        className="max-w-xl mx-auto studio-panel rounded-2xl p-6 sm:p-7 space-y-6"
       >
         <div>
           <h1
             id="bot-setup-heading"
-            className="font-display text-2xl font-bold text-[#F2F5F0]"
+            className="font-display text-2xl font-bold tracking-tight text-[#F5F7FF]"
           >
             Gegen Stockfish-Bot spielen
           </h1>
-          <p className="text-sm text-[#8B94A3] mt-1">
+          <p className="text-sm text-[#8F99B0] mt-1">
             Gib eine beliebige Ganzzahl-Elo zwischen {MIN_BOT_ELO} und {MAX_BOT_ELO} ein.
           </p>
         </div>
@@ -327,7 +403,7 @@ export function BotGameView({
           <div className="space-y-2">
             <label
               htmlFor="bot-elo-input"
-              className="block text-xs font-medium text-[#9AA4B2]"
+              className="block text-xs font-medium text-[#9DA7BE]"
             >
               Bot-Elo (nur ganze Zahlen)
             </label>
@@ -350,10 +426,10 @@ export function BotGameView({
                 setEloError(null);
               }}
               placeholder="z. B. 850"
-              className="w-full rounded-[4px] border border-[#2D333D] bg-[#121417] px-3.5 py-2.5 font-mono text-lg font-semibold text-[#F2F5F0] focus:border-[#7FA650] focus:outline-none focus:ring-1 focus:ring-[#7FA650]"
+              className="w-full studio-well rounded-xl px-3.5 py-2.5 font-mono text-lg font-semibold text-[#F5F7FF] focus:border-indigo-400/60 focus:outline-none focus:ring-2 focus:ring-indigo-400/35"
             />
             {eloError && (
-              <div role="alert" className="text-xs text-[#F0A4A2]">
+              <div role="alert" className="text-xs text-rose-300">
                 {eloError}
               </div>
             )}
@@ -366,10 +442,10 @@ export function BotGameView({
                     setEloInput(String(val));
                     setEloError(null);
                   }}
-                  className={`px-2.5 py-1 rounded-[4px] border font-mono text-xs transition-colors ${
+                  className={`px-2.5 py-1 rounded-lg border font-mono text-xs transition-all ${
                     eloInput === String(val)
-                      ? 'border-[#7FA650] bg-[#222B1F] text-[#F2F5F0]'
-                      : 'border-[#2D333D] bg-[#14171C] text-[#9AA4B2] hover:text-[#E8ECF1]'
+                      ? 'border-indigo-400/60 bg-indigo-500/20 text-white shadow-[0_0_16px_rgba(99,102,241,0.2)]'
+                      : 'border-white/10 bg-white/[0.03] text-[#98A2B8] hover:text-white hover:bg-white/[0.06]'
                   }`}
                 >
                   {val}
@@ -377,7 +453,7 @@ export function BotGameView({
               ))}
             </div>
             {previewCfg && (
-              <div className="text-xs text-[#7E8794] font-mono pt-1">
+              <div className="text-xs text-[#808BA4] font-mono pt-1">
                 {previewCfg.mode === 'uci_elo'
                   ? `UCI_LimitStrength · UCI_Elo ${previewCfg.uciElo}`
                   : `Skill Level ${previewCfg.skillLevel} · Tiefe ${previewCfg.depth} · MultiPV ${previewCfg.multiPv}`}
@@ -387,7 +463,7 @@ export function BotGameView({
 
           {/* Color selection */}
           <fieldset className="space-y-2">
-            <legend className="text-xs font-medium text-[#9AA4B2]">
+            <legend className="text-xs font-medium text-[#9DA7BE]">
               Eigene Farbe
             </legend>
             <div className="grid grid-cols-3 gap-2">
@@ -403,10 +479,10 @@ export function BotGameView({
                   type="button"
                   aria-pressed={colorChoice === c.id}
                   onClick={() => setColorChoice(c.id)}
-                  className={`py-2 rounded-[4px] border text-sm font-medium transition-colors ${
+                  className={`py-2 rounded-xl border text-sm font-medium transition-all ${
                     colorChoice === c.id
-                      ? 'border-[#7FA650] bg-[#222B1F] text-[#F2F5F0]'
-                      : 'border-[#2D333D] bg-[#14171C] text-[#C6CDD8] hover:border-[#414B59]'
+                      ? 'border-indigo-400/60 bg-indigo-500/20 text-white shadow-[0_0_16px_rgba(99,102,241,0.18)]'
+                      : 'border-white/10 bg-white/[0.03] text-[#C6D0E3] hover:border-white/20 hover:bg-white/[0.06]'
                   }`}
                 >
                   {c.label}
@@ -417,7 +493,7 @@ export function BotGameView({
 
           {/* Clock selection */}
           <fieldset className="space-y-2">
-            <legend className="text-xs font-medium text-[#9AA4B2]">
+            <legend className="text-xs font-medium text-[#9DA7BE]">
               Schachuhr
             </legend>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -427,10 +503,10 @@ export function BotGameView({
                   type="button"
                   aria-pressed={timeControlId === tc.id}
                   onClick={() => setTimeControlId(tc.id)}
-                  className={`py-2 rounded-[4px] border font-mono text-xs font-semibold transition-colors ${
+                  className={`py-2 rounded-xl border font-mono text-xs font-semibold transition-all ${
                     timeControlId === tc.id
-                      ? 'border-[#7FA650] bg-[#222B1F] text-[#F2F5F0]'
-                      : 'border-[#2D333D] bg-[#14171C] text-[#C6CDD8] hover:border-[#414B59]'
+                      ? 'border-cyan-400/55 bg-cyan-500/15 text-cyan-100 shadow-[0_0_16px_rgba(34,211,238,0.16)]'
+                      : 'border-white/10 bg-white/[0.03] text-[#C6D0E3] hover:border-white/20 hover:bg-white/[0.06]'
                   }`}
                 >
                   {tc.label}
@@ -441,7 +517,7 @@ export function BotGameView({
 
           <button
             type="submit"
-            className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-[4px] bg-[#7FA650] text-sm font-semibold text-[#111510] hover:bg-[#8FB85C] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A3C972]"
+            className="rgb-btn-primary w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
           >
             <Play className="w-4 h-4 fill-current" aria-hidden="true" />
             Partie starten
@@ -472,13 +548,13 @@ export function BotGameView({
       {/* Board Column */}
       <div className="w-full max-w-[600px] mx-auto lg:mx-0 space-y-2.5">
         <div className="flex items-center justify-between gap-3 px-1">
-          <span className="text-sm font-semibold text-[#E8ECF1] truncate">
+          <span className="text-sm font-semibold text-[#EDF0F7] truncate">
             {topName}
             {botThinking && ((topIsWhite && botColor === 'w') || (!topIsWhite && botColor === 'b')) && (
-              <span className="text-xs font-normal text-[#8B94A3] ml-2">denkt nach…</span>
+              <span className="text-xs font-normal text-cyan-300/85 ml-2">denkt nach…</span>
             )}
           </span>
-          <span className="font-mono text-sm font-semibold px-2.5 py-1 rounded-[4px] border border-[#2D333D] bg-[#181B20] text-[#E8ECF1]">
+          <span className="studio-well font-mono text-sm font-semibold px-3 py-1 rounded-lg text-[#EDF0F7]">
             {formatClockMs(topClock)}
           </span>
         </div>
@@ -493,29 +569,29 @@ export function BotGameView({
         />
 
         <div className="flex items-center justify-between gap-3 px-1">
-          <span className="text-sm font-semibold text-[#E8ECF1] truncate">
+          <span className="text-sm font-semibold text-[#EDF0F7] truncate">
             {bottomName}
             {botThinking && ((topIsWhite && botColor === 'b') || (!topIsWhite && botColor === 'w')) && (
-              <span className="text-xs font-normal text-[#8B94A3] ml-2">denkt nach…</span>
+              <span className="text-xs font-normal text-cyan-300/85 ml-2">denkt nach…</span>
             )}
           </span>
-          <span className="font-mono text-sm font-semibold px-2.5 py-1 rounded-[4px] border border-[#2D333D] bg-[#181B20] text-[#E8ECF1]">
+          <span className="studio-well font-mono text-sm font-semibold px-3 py-1 rounded-lg text-[#EDF0F7]">
             {formatClockMs(bottomClock)}
           </span>
         </div>
       </div>
 
       {/* Controls & Moves Column */}
-      <aside className="flex flex-col rounded-[4px] border border-[#262B33] bg-[#181B20] h-[440px] lg:h-[600px] overflow-hidden">
-        <div className="px-4 py-3 border-b border-[#262B33] flex items-center justify-between gap-2">
-          <div className="text-sm font-semibold text-[#F0F3F7]">
+      <aside className="studio-panel flex flex-col rounded-2xl h-[440px] lg:h-[600px] overflow-hidden">
+        <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between gap-2">
+          <div className="text-sm font-semibold text-[#F4F6FC]">
             Bot · Elo {botElo}
           </div>
           <button
             type="button"
             onClick={() => setFlipped((f) => !f)}
             aria-label="Brett drehen"
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-[#2D333D] bg-[#14171C] text-xs text-[#D6DCE5] hover:bg-[#22272F]"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-white/10 bg-white/[0.04] text-xs text-[#D8E0F0] hover:bg-white/[0.08] transition-colors"
           >
             <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
             Drehen
@@ -524,7 +600,7 @@ export function BotGameView({
 
         <div className="dark-scroll flex-1 overflow-y-auto px-3 py-2">
           {moveRows.length === 0 ? (
-            <div className="h-full flex items-center justify-center text-xs text-[#7E8794]">
+            <div className="h-full flex items-center justify-center text-xs text-[#808BA4]">
               {playerColor === 'w'
                 ? 'Du bist am Zug (Weiß).'
                 : 'Stockfish beginnt als Weiß…'}
@@ -534,11 +610,11 @@ export function BotGameView({
               {moveRows.map((r) => (
                 <div
                   key={r.num}
-                  className="grid grid-cols-[2.2rem_1fr_1fr] items-center py-1 px-1 rounded-[3px] hover:bg-[#1F242B]"
+                  className="grid grid-cols-[2.2rem_1fr_1fr] items-center py-1 px-1.5 rounded-md hover:bg-white/[0.05]"
                 >
-                  <span className="text-[#6E7785] text-right pr-2">{r.num}.</span>
-                  <span className="text-[#E8ECF1]">{r.w}</span>
-                  <span className="text-[#C6CDD8]">{r.b ?? ''}</span>
+                  <span className="text-[#727D96] text-right pr-2">{r.num}.</span>
+                  <span className="text-[#EDF0F7]">{r.w}</span>
+                  <span className="text-[#B8C2D8]">{r.b ?? ''}</span>
                 </div>
               ))}
             </div>
@@ -546,17 +622,17 @@ export function BotGameView({
         </div>
 
         {drawMessage && (
-          <div className="px-4 py-2 text-xs text-[#F0C15C] border-t border-[#22272F]">
+          <div className="px-4 py-2 text-xs text-amber-300 border-t border-white/[0.07]">
             {drawMessage}
           </div>
         )}
 
-        <div className="p-3 border-t border-[#262B33] grid grid-cols-2 gap-2">
+        <div className="p-3 border-t border-white/[0.08] grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={handleDrawOffer}
             disabled={Boolean(outcome)}
-            className="inline-flex items-center justify-center gap-1.5 py-2 rounded-[4px] border border-[#2D333D] bg-[#14171C] text-xs font-medium text-[#D6DCE5] hover:bg-[#22272F] disabled:opacity-45"
+            className="inline-flex items-center justify-center gap-1.5 py-2 rounded-lg border border-white/10 bg-white/[0.04] text-xs font-medium text-[#D8E0F0] hover:bg-white/[0.08] disabled:opacity-45 transition-colors"
           >
             <Handshake className="w-3.5 h-3.5" aria-hidden="true" />
             Remis
@@ -565,7 +641,7 @@ export function BotGameView({
             type="button"
             onClick={handleResign}
             disabled={Boolean(outcome)}
-            className="inline-flex items-center justify-center gap-1.5 py-2 rounded-[4px] border border-[#5A2B2A] bg-[#241616] text-xs font-medium text-[#F0A4A2] hover:bg-[#2E1B1B] disabled:opacity-45"
+            className="inline-flex items-center justify-center gap-1.5 py-2 rounded-lg border border-rose-500/35 bg-rose-500/10 text-xs font-medium text-rose-200 hover:bg-rose-500/15 disabled:opacity-45 transition-colors"
           >
             <Flag className="w-3.5 h-3.5" aria-hidden="true" />
             Aufgeben

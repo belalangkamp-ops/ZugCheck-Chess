@@ -17,7 +17,7 @@ export function EvaluationChart({
 }: EvaluationChartProps) {
   if (moves.length === 0) {
     return (
-      <div className="h-[88px] w-full flex items-center justify-center rounded-[4px] border border-[#262B33] bg-[#14171C] text-xs text-[#7E8794]">
+      <div className="studio-well h-[88px] w-full flex items-center justify-center rounded-xl text-xs text-[#737E94]">
         Bewertungskurve erscheint während der Analyse
       </div>
     );
@@ -57,7 +57,7 @@ export function EvaluationChart({
   };
 
   return (
-    <div className="w-full rounded-[4px] border border-[#262B33] bg-[#14171C] overflow-hidden">
+    <div className="studio-well w-full rounded-xl overflow-hidden">
       <svg
         viewBox={`0 0 ${width} ${height}`}
         preserveAspectRatio="none"
@@ -66,22 +66,34 @@ export function EvaluationChart({
         role="img"
         aria-label="Bewertungskurve der Partie – Klicken zum Springen"
       >
+        <defs>
+          <linearGradient id="eval-rgb-stroke" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#60A5FA" />
+            <stop offset="50%" stopColor="#A78BFA" />
+            <stop offset="100%" stopColor="#22D3EE" />
+          </linearGradient>
+          <linearGradient id="eval-rgb-fill" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="rgba(99, 102, 241, 0.34)" />
+            <stop offset="100%" stopColor="rgba(34, 211, 238, 0.05)" />
+          </linearGradient>
+        </defs>
+
         {/* Background equilibrium line */}
         <line
           x1="0"
           y1={midY}
           x2={width}
           y2={midY}
-          stroke="#2E343E"
+          stroke="rgba(255,255,255,0.12)"
           strokeDasharray="3 3"
           strokeWidth="1"
         />
 
         {/* Advantage fill */}
-        <path d={areaPath} fill="rgba(226, 226, 218, 0.22)" />
+        <path d={areaPath} fill="url(#eval-rgb-fill)" />
 
         {/* Evaluation line */}
-        <path d={linePath} fill="none" stroke="#E6E4DD" strokeWidth="1.8" />
+        <path d={linePath} fill="none" stroke="url(#eval-rgb-stroke)" strokeWidth="2" />
 
         {/* Highlight critical mistakes / blunders as subtle dots */}
         {moves.map((m, i) => {
@@ -92,10 +104,10 @@ export function EvaluationChart({
           const cy = yForEp(m.whiteEpAfter);
           const color =
             m.category === 'blunder'
-              ? '#CA3431'
+              ? '#F87171'
               : m.category === 'mistake'
-              ? '#E58F2A'
-              : '#26C2A3';
+              ? '#FBBF24'
+              : '#2DD4BF';
           return <circle key={m.ply} cx={cx} cy={cy} r="3" fill={color} />;
         })}
 
@@ -105,16 +117,16 @@ export function EvaluationChart({
           y1="0"
           x2={activeX}
           y2={height}
-          stroke="#7FA650"
+          stroke="#A78BFA"
           strokeWidth="1.5"
         />
         <circle
           cx={activeX}
           cy={activeY}
-          r="3.8"
-          fill="#7FA650"
-          stroke="#121417"
-          strokeWidth="1.2"
+          r="4"
+          fill="#22D3EE"
+          stroke="#0B0D14"
+          strokeWidth="1.4"
         />
       </svg>
     </div>

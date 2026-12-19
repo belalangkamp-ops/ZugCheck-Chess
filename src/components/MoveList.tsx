@@ -1,21 +1,29 @@
 import { useEffect, useRef } from 'react';
 import { CATEGORY_META, type AnalyzedMove, type ParsedMove } from '../types/chess';
 import { formatScoreCompact } from '../analysis/expectedPoints';
+import {
+  isFilteredKeyMoveCategory,
+  matchesReviewColor,
+  type ReviewColorFilter,
+} from '../analysis/reviewHighlights';
 
 interface MoveListProps {
   moves: ParsedMove[];
   analyzedMoves: AnalyzedMove[];
   currentPly: number;
+  colorFilter?: ReviewColorFilter;
   onSelectPly: (ply: number) => void;
 }
 
 /**
- * Clean 2-column algebraic move list with classification badges and compact evals.
+ * Clean 2-column algebraic move list with subtle RGB-studio highlight rings
+ * for Brilliant / Great / Excellent own moves and compact evaluations.
  */
 export function MoveList({
   moves,
   analyzedMoves,
   currentPly,
+  colorFilter = 'all',
   onSelectPly,
 }: MoveListProps) {
   const activeRef = useRef<HTMLButtonElement | null>(null);
@@ -26,7 +34,7 @@ export function MoveList({
 
   if (moves.length === 0) {
     return (
-      <div className="flex-1 flex items-center justify-center p-6 text-center text-sm text-[#7E8794]">
+      <div className="flex-1 flex items-center justify-center p-6 text-center text-sm text-[#808BA4]">
         Noch keine Züge geladen. Füge unten eine PGN-Partie ein oder wähle eine Beispielpartie.
       </div>
     );
@@ -57,8 +65,14 @@ export function MoveList({
       return <div className="px-2 py-1.5" />;
     }
     const analyzed = analyzedByPly.get(move.ply);
-    const meta = analyzed ? CATEGORY_META[analyzed.category] : null;
+    const showDetailsForColor =
+      analyzed !== undefined && matchesReviewColor(move, colorFilter);
+    const meta = showDetailsForColor ? CATEGORY_META[analyzed.category] : null;
+    const isStrong =
+      meta !== null && isFilteredKeyMoveCategory(analyzed?.category);
     const isActive = move.ply === currentPly;
+    const dimmedOut =
+      analyzed !== undefined && !matchesReviewColor(move, colorFilter);
 
     return (
       <button
@@ -67,10 +81,22 @@ export function MoveList({
         type="button"
         onClick={() => onSelectPly(move.ply)}
         aria-current={isActive ? 'true' : undefined}
-        className={`group flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[4px] text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7FA650] ${
+        style={
+          !isActive && isStrong && meta
+            ? {
+                backgroundColor: meta.bgTint,
+                boxShadow: `inset 0 0 0 1px ${meta.color}66`,
+              }
+            : undefined
+        }
+        className={`group flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
           isActive
-            ? 'bg-[#2A3127] text-[#F2F5F0]'
-            : 'text-[#D6DCE5] hover:bg-[#1F242B]'
+            ? 'bg-gradient-to-r from-indigo-500/30 via-violet-500/25 to-cyan-500/20 text-white ring-1 ring-indigo-400/55'
+            : isStrong
+            ? 'text-[#F6F8FF] hover:brightness-110'
+            : dimmedOut
+            ? 'text-[#6A7388] hover:bg-white/[0.04]'
+            : 'text-[#DCE3F0] hover:bg-white/[0.05]'
         }`}
       >
         <span className="flex items-center gap-1.5 min-w-0">
@@ -87,8 +113,8 @@ export function MoveList({
             </span>
           )}
         </span>
-        {analyzed && (
-          <span className="font-mono text-[11px] text-[#8B94A3] whitespace-nowrap shrink-0">
+        {showDetailsForColor && analyzed && (
+          <span className="font-mono text-[11px] text-[#8F99B0] whitespace-nowrap shrink-0">
             {formatScoreCompact(analyzed.evalAfter.score, analyzed.evalAfter.sideToMove)}
           </span>
         )}
@@ -109,7 +135,7 @@ export function MoveList({
             className="grid grid-cols-[2.25rem_1fr_1fr] items-center gap-1"
             role="listitem"
           >
-            <span className="font-mono text-[12px] text-[#6E7785] text-right pr-1.5 select-none">
+            <span className="font-mono text-[12px] text-[#727D96] text-right pr-1.5 select-none">
               {row.moveNumber}.
             </span>
             {renderMoveCell(row.white)}

@@ -108,3 +108,73 @@ test('formatClockMs, countMovesFromPgn, and exportGamePgn work accurately', () =
   assert.ok(pgn.includes('[White "Alice"]'));
   assert.ok(pgn.includes('[Black "Bob"]'));
 });
+
+import { computePieceSlideTransitions } from './pieceAnimation';
+import { getChessMoveSoundType } from '../utils/sound';
+
+test('computePieceSlideTransitions slides knights, captures, castling, and backward steps cleanly', () => {
+  const c = new Chess();
+  const fen0 = c.fen();
+  c.move('e4');
+  const fen1 = c.fen();
+  c.move('e5');
+  const fen2 = c.fen();
+  c.move('Nf3');
+  const fen3 = c.fen();
+
+  // Forward knight slide g1 -> f3
+  const knightSlides = computePieceSlideTransitions(fen2, fen3, { from: 'g1', to: 'f3' });
+  assert.equal(knightSlides.length, 1);
+  assert.equal(knightSlides[0].from, 'g1');
+  assert.equal(knightSlides[0].to, 'f3');
+  assert.equal(knightSlides[0].piece.type, 'n');
+  assert.equal(knightSlides[0].piece.color, 'w');
+
+  // Backward step in analysis f3 -> g1 (even though lastMove is e7->e5)
+  const backSlides = computePieceSlideTransitions(fen3, fen2, { from: 'e7', to: 'e5' });
+  assert.equal(backSlides.length, 1);
+  assert.equal(backSlides[0].from, 'f3');
+  assert.equal(backSlides[0].to, 'g1');
+  assert.equal(backSlides[0].piece.type, 'n');
+
+  // Capture slide Nf3xe5
+  c.move('Nc6');
+  const beforeCapture = c.fen();
+  c.move('Nxe5');
+  const afterCapture = c.fen();
+  const capSlides = computePieceSlideTransitions(beforeCapture, afterCapture, {
+    from: 'f3',
+    to: 'e5',
+  });
+  assert.equal(capSlides.length, 1);
+  assert.equal(capSlides[0].from, 'f3');
+  assert.equal(capSlides[0].to, 'e5');
+  assert.equal(capSlides[0].capturedPiece?.type, 'p');
+
+  // Multi-ply jump skips sliding animation
+  assert.deepEqual(computePieceSlideTransitions(fen0, fen3, { from: 'g1', to: 'f3' }), []);
+
+  // Castling slides BOTH King and Rook
+  const castleGame = new Chess('r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1');
+  const beforeCastle = castleGame.fen();
+  castleGame.move('O-O');
+  const afterCastle = castleGame.fen();
+  const castleSlides = computePieceSlideTransitions(beforeCastle, afterCastle, {
+    from: 'e1',
+    to: 'g1',
+  });
+  assert.equal(castleSlides.length, 2);
+  assert.deepEqual(
+    castleSlides.map((s) => `${s.piece.type}:${s.from}->${s.to}`),
+    ['k:e1->g1', 'r:h1->f1']
+  );
+});
+
+test('getChessMoveSoundType classifies move, capture, castle, and check accurately', () => {
+  assert.equal(getChessMoveSoundType({ san: 'Nf3', flags: 'n' }), 'move');
+  assert.equal(getChessMoveSoundType({ san: 'Nxe5', flags: 'c', captured: 'p' }), 'capture');
+  assert.equal(getChessMoveSoundType({ san: 'O-O', flags: 'k' }), 'castle');
+  assert.equal(getChessMoveSoundType({ san: 'Qxe4+', flags: 'c', captured: 'p' }), 'check');
+  assert.equal(getChessMoveSoundType({ san: 'Nf3#', flags: 'n' }), 'check');
+});
+

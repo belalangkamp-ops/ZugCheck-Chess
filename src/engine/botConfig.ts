@@ -1,3 +1,5 @@
+import type { TimeControlId } from '../lib/supabase';
+
 export const MIN_BOT_ELO = 100;
 export const MAX_BOT_ELO = 3190;
 export const UCI_ELO_THRESHOLD = 1320;
@@ -127,6 +129,110 @@ export function pickSuboptimalMoveIndex(
     if (threshold <= 0) return i;
   }
   return activeWeights.length - 1;
+}
+
+export type PlayerMoveQuality = 'strong' | 'good' | 'neutral' | 'weak';
+
+export interface AdaptiveBotThinkInput {
+  ply: number;
+  timeControl: TimeControlId;
+  botClockMs: number | null;
+  legalMovesCount: number;
+  inCheck: boolean;
+  lastMoveWasCapture: boolean;
+  lastMoveWasCheck: boolean;
+  hasQueens: boolean;
+  playerMoveQuality: PlayerMoveQuality;
+}
+
+/**
+ * Maps EP loss of the player's last move to how challenging the reply feels.
+ */
+export function classifyPlayerMoveQualityFromEpLoss(
+  epLoss: number,
+  wasEngineBest: boolean
+): PlayerMoveQuality {
+  if (wasEngineBest || epLoss <= 0.015) return 'strong';
+  if (epLoss <= 0.045) return 'good';
+  if (epLoss <= 0.10) return 'neutral';
+  return 'weak';
+}
+
+/**
+ * Computes human-like adaptive thinking time for the bot:
+ * - Forced moves (1 legal reply) or critical low clock (< 5s) are played swiftly.
+ * - Thinks noticeably longer when the human played a strong/good move or in complex middlegame positions.
+ * - Scales smoothly by time control (Bullet faster, Rapid/No-clock deeper reflection).
+ * Pass `rand` in [0, 1) for deterministic testing.
+ */
+export function calculateAdaptiveBotThinkMs(
+  input: AdaptiveBotThinkInput,
+  rand: number = Math.random()
+): number {
+  const clampedRand = Math.max(0, Math.min(0.999999, rand));
+
+  // Low-clock bullet panic safety
+  if (input.botClockMs !== null && input.botClockMs <= 5_000) {
+    return Math.round(180 + clampedRand * 220);
+  }
+
+  // Forced single reply or instant recaptures
+  if (input.legalMovesCount <= 1) {
+    return Math.round(280 + clampedRand * 320);
+  }
+
+  // Base pacing by time control
+  let baseMin = 900;
+  let baseMax = 2100;
+  if (input.timeControl === '1+0') {
+    baseMin = 350;
+    baseMax = 850;
+  } else if (input.timeControl === '3+2') {
+    baseMin = 650;
+    baseMax = 1450;
+  } else if (input.timeControl === 'none') {
+    baseMin = 1100;
+    baseMax = 2500;
+  }
+
+  // Early opening moves are played a bit quicker
+  const openingFactor = input.ply < 6 ? 0.65 : 1.0;
+
+  // Player move quality multiplier: strong human moves force deeper thought
+  let qualityMult = 1.0;
+  switch (input.playerMoveQuality) {
+    case 'strong':
+      qualityMult = 1.55;
+      break;
+    case 'good':
+      qualityMult = 1.25;
+      break;
+    case 'neutral':
+      qualityMult = 1.0;
+      break;
+    case 'weak':
+      qualityMult = 0.72;
+      break;
+  }
+
+  // Complexity bonus (many legal choices, queens on board, checks/captures)
+  let complexityMult = 1.0;
+  if (input.legalMovesCount >= 26) complexityMult += 0.14;
+  if (input.hasQueens) complexityMult += 0.10;
+  if (input.inCheck || input.lastMoveWasCheck) complexityMult += 0.12;
+  else if (input.lastMoveWasCapture) complexityMult += 0.08;
+
+  const rawMs =
+    (baseMin + clampedRand * (baseMax - baseMin)) *
+    openingFactor *
+    qualityMult *
+    complexityMult;
+
+  // Never spend more than 12% of remaining clock on a single move
+  const clockCap =
+    input.botClockMs !== null ? Math.max(300, input.botClockMs * 0.12) : 6_500;
+
+  return Math.round(Math.min(clockCap, Math.max(300, rawMs)));
 }
 
 /**

@@ -14,7 +14,7 @@ import { OnlineGameView } from './components/OnlineGameView';
 import { SpectatorView } from './components/SpectatorView';
 import { SettingsView } from './components/SettingsView';
 import { AuthModal } from './components/AuthModal';
-import type { ChessAnalysisHandle } from './types/chess';
+import type { ChessAnalysisHandle, Color } from './types/chess';
 import { supabase, type GameRow, type ProfileRow } from './lib/supabase';
 import { getCurrentSessionProfile, signOut } from './services/onlineService';
 
@@ -44,7 +44,10 @@ export default function App() {
   const [authOpen, setAuthOpen] = useState(false);
   const [activeOnlineGame, setActiveOnlineGame] = useState<GameRow | null>(null);
   const [spectateGame, setSpectateGame] = useState<GameRow | null>(null);
-  const [pendingAnalysisPgn, setPendingAnalysisPgn] = useState<string | null>(null);
+  const [pendingAnalysis, setPendingAnalysis] = useState<{
+    pgn: string;
+    ownColor?: Color;
+  } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -100,15 +103,19 @@ export default function App() {
 
   // Seamless handoff from Bot / Online / Spectator straight into Stockfish Analysis
   useEffect(() => {
-    if (view === 'analysis' && pendingAnalysisPgn && analysisRef.current) {
-      const pgnToRun = pendingAnalysisPgn;
-      setPendingAnalysisPgn(null);
-      void analysisRef.current.loadAndAnalyzePGN(pgnToRun);
+    if (view === 'analysis' && pendingAnalysis && analysisRef.current) {
+      const payload = pendingAnalysis;
+      setPendingAnalysis(null);
+      void analysisRef.current.loadAndAnalyzePGN(
+        payload.pgn,
+        undefined,
+        payload.ownColor
+      );
     }
-  }, [view, pendingAnalysisPgn]);
+  }, [view, pendingAnalysis]);
 
-  const handleAnalyzePgn = (pgn: string) => {
-    setPendingAnalysisPgn(pgn);
+  const handleAnalyzePgn = (pgn: string, ownColor?: Color) => {
+    setPendingAnalysis({ pgn, ownColor });
     setView('analysis');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -131,16 +138,17 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#121417] text-[#E8ECF1] flex flex-col">
-      {/* Persistent Top Header with fixed Back-to-Home button when inside any mode */}
-      <header className="sticky top-0 z-40 border-b border-[#22272F] bg-[#121417]/95 backdrop-blur-sm">
-        <div className="max-w-[1180px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+    <div className="min-h-screen studio-canvas text-[#EDF0F7] flex flex-col">
+      {/* Frosted Studio Header with RGB hairline bottom seam */}
+      <header className="sticky top-0 z-40 bg-[#0A0C14]/80 backdrop-blur-xl">
+        <div className="max-w-[1180px] mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             {view !== 'home' && (
               <button
                 type="button"
                 onClick={handleBackHome}
-                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-[4px] border border-[#2D333D] bg-[#181B20] text-xs font-medium text-[#E8ECF1] hover:border-[#7FA650] hover:bg-[#22272F] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7FA650]"
+                aria-label="Zurück zur Hauptseite"
+                className="inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-xs font-medium text-[#E5EBF5] hover:border-indigo-400/55 hover:bg-indigo-500/15 transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
               >
                 <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Zurück zur Hauptseite</span>
@@ -150,19 +158,19 @@ export default function App() {
             <button
               type="button"
               onClick={handleBackHome}
-              className="font-display text-lg font-bold tracking-tight text-[#F2F5F0] whitespace-nowrap shrink-0"
+              className="font-display text-[15px] sm:text-lg font-bold tracking-tight text-[#F6F8FF] truncate"
             >
-              ZugCheck-Chess
+              ZugCheck<span className="rgb-text">-Chess</span>
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={toggleSound}
               aria-label={soundEnabled ? 'Ton ausschalten' : 'Ton einschalten'}
               title={soundEnabled ? 'Ton ausschalten' : 'Ton einschalten'}
-              className="inline-flex items-center justify-center w-9 h-9 rounded-[4px] border border-[#262B33] bg-[#181B20] text-[#C6CDD8] hover:text-[#F2F5F0] hover:bg-[#22272F] transition-colors"
+              className="inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-lg border border-white/10 bg-white/[0.04] text-[#C8D1E2] hover:text-white hover:bg-white/[0.08] transition-colors"
             >
               {soundEnabled ? (
                 <Volume2 className="w-4 h-4" aria-hidden="true" />
@@ -176,10 +184,10 @@ export default function App() {
               onClick={() => setView('settings')}
               aria-label="Einstellungen"
               title="Einstellungen"
-              className={`inline-flex items-center justify-center w-9 h-9 rounded-[4px] border transition-colors ${
+              className={`inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-lg border transition-all ${
                 view === 'settings'
-                  ? 'border-[#7FA650] bg-[#222B1F] text-[#F2F5F0]'
-                  : 'border-[#262B33] bg-[#181B20] text-[#C6CDD8] hover:text-[#F2F5F0] hover:bg-[#22272F]'
+                  ? 'border-indigo-400/60 bg-indigo-500/20 text-white shadow-[0_0_16px_rgba(99,102,241,0.22)]'
+                  : 'border-white/10 bg-white/[0.04] text-[#C8D1E2] hover:text-white hover:bg-white/[0.08]'
               }`}
             >
               <Settings className="w-4 h-4" aria-hidden="true" />
@@ -187,7 +195,7 @@ export default function App() {
 
             {profile ? (
               <div className="flex items-center gap-1.5">
-                <span className="hidden sm:inline text-xs font-medium text-[#D6DCE5] px-2">
+                <span className="hidden sm:inline text-xs font-medium text-[#DDE4F2] px-2">
                   {profile.username}
                 </span>
                 <button
@@ -195,7 +203,7 @@ export default function App() {
                   onClick={() => void handleLogout()}
                   aria-label="Abmelden"
                   title="Abmelden"
-                  className="inline-flex items-center justify-center w-9 h-9 rounded-[4px] border border-[#262B33] bg-[#181B20] text-[#C6CDD8] hover:text-[#F0A4A2] hover:bg-[#241616] transition-colors"
+                  className="inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-lg border border-white/10 bg-white/[0.04] text-[#C8D1E2] hover:text-rose-200 hover:border-rose-400/40 hover:bg-rose-500/15 transition-colors"
                 >
                   <LogOut className="w-4 h-4" aria-hidden="true" />
                 </button>
@@ -204,7 +212,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setAuthOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[4px] bg-[#7FA650] text-xs font-semibold text-[#111510] hover:bg-[#8FB85C] transition-colors whitespace-nowrap shrink-0"
+                className="rgb-btn-primary inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0"
               >
                 <User className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Anmelden</span>
@@ -212,24 +220,26 @@ export default function App() {
             )}
           </div>
         </div>
+        <div className="rgb-hairline opacity-65" aria-hidden="true" />
       </header>
 
       <main className="flex-1 w-full max-w-[1180px] mx-auto px-4 sm:px-6 py-6 sm:py-8">
         {authError && (
           <div
             role="alert"
-            className="mb-4 flex items-center justify-between gap-3 rounded-[4px] border border-[#5A2B2A] bg-[#241616] px-4 py-2.5 text-xs text-[#F0A4A2]"
+            className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-rose-500/35 bg-rose-500/10 backdrop-blur-md px-4 py-2.5 text-xs text-rose-200"
           >
             <span className="break-words">{authError}</span>
             <button
               type="button"
               onClick={() => setAuthError(null)}
-              className="shrink-0 text-[#F0A4A2] underline hover:text-[#FFD1CF]"
+              className="shrink-0 text-rose-200 underline hover:text-white"
             >
               Schließen
             </button>
           </div>
         )}
+
         {view === 'home' && (
           <HomeView
             profile={profile}
@@ -274,12 +284,13 @@ export default function App() {
         {view === 'spectate' && spectateGame && (
           <SpectatorView
             initialGame={spectateGame}
+            soundEnabled={soundEnabled}
             onAnalyzePgn={handleAnalyzePgn}
           />
         )}
 
         {view === 'analysis' && (
-          <ChessAnalysis ref={analysisRef} />
+          <ChessAnalysis ref={analysisRef} soundEnabled={soundEnabled} />
         )}
 
         {view === 'settings' && (
@@ -292,10 +303,11 @@ export default function App() {
         )}
       </main>
 
-      <footer className="border-t border-[#22272F] py-5 mt-8">
-        <div className="max-w-[1180px] mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#6E7785]">
+      <footer className="mt-8">
+        <div className="rgb-hairline opacity-35" aria-hidden="true" />
+        <div className="max-w-[1180px] mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#737E94]">
           <span>ZugCheck-Chess · Lokale Stockfish-Engine &amp; optionale Supabase-Echtzeit</span>
-          <span>Dark Mode · Responsive</span>
+          <span>RGB Studio · Responsive</span>
         </div>
       </footer>
 

@@ -22,21 +22,22 @@ export function ScoringModelSection() {
     <section
       id="bewertungsmodell"
       aria-labelledby="scoring-heading"
-      className="pt-8 border-t border-[#262B33] space-y-5"
+      className="pt-8 space-y-5"
     >
+      <div className="rgb-hairline w-full opacity-40 mb-6" aria-hidden="true" />
       <div className="max-w-2xl">
         <h2
           id="scoring-heading"
-          className="font-display text-lg font-semibold text-[#F0F3F7]"
+          className="font-display text-lg font-semibold text-[#F6F8FC]"
         >
           Expected-Points-Bewertungsmodell
         </h2>
-        <p className="text-sm text-[#8B94A3] mt-1">
+        <p className="text-sm text-[#9AA4B8] mt-1 leading-relaxed">
           Stockfish-Centipawns werden über eine Sigmoid-Funktion in eine Gewinnwahrscheinlichkeit zwischen{' '}
-          <span className="font-mono text-[#D6DCE5]">0,00</span> und{' '}
-          <span className="font-mono text-[#D6DCE5]">1,00</span> umgerechnet. Zwangsmatts zählen als{' '}
-          <span className="font-mono text-[#D6DCE5]">1,00</span> bzw.{' '}
-          <span className="font-mono text-[#D6DCE5]">0,00</span>.
+          <span className="font-mono text-[#E0E7FF]">0,00</span> und{' '}
+          <span className="font-mono text-[#E0E7FF]">1,00</span> umgerechnet. Zwangsmatts zählen als{' '}
+          <span className="font-mono text-[#E0E7FF]">1,00</span> bzw.{' '}
+          <span className="font-mono text-[#E0E7FF]">0,00</span>.
         </p>
       </div>
 
@@ -46,7 +47,7 @@ export function ScoringModelSection() {
           return (
             <div
               key={id}
-              className="flex items-baseline justify-between gap-3 py-2 border-b border-[#20252C]"
+              className="flex items-baseline justify-between gap-3 py-2 border-b border-white/[0.06]"
             >
               <span className="flex items-center gap-2 shrink-0">
                 <span
@@ -55,11 +56,11 @@ export function ScoringModelSection() {
                 >
                   {meta.symbol}
                 </span>
-                <span className="text-sm font-medium text-[#E8ECF1]">
+                <span className="text-sm font-medium text-[#F2F4F9]">
                   {meta.label}
                 </span>
               </span>
-              <span className="text-xs text-[#8B94A3] text-right">
+              <span className="text-xs text-[#9AA4B8] text-right">
                 {rule}
               </span>
             </div>

@@ -21,7 +21,7 @@ import {
   TIME_CONTROLS,
   type GameOutcome,
 } from '../game/chessRules';
-import { playChessSound } from '../utils/sound';
+import { getChessMoveSoundType, playChessSound } from '../utils/sound';
 import { PlayableBoard } from './PlayableBoard';
 import { GameResultOverlay } from './GameResultOverlay';
 
@@ -30,7 +30,7 @@ interface OnlineGameViewProps {
   initialGame?: GameRow | null;
   soundEnabled: boolean;
   onRequireAuth: () => void;
-  onAnalyzePgn: (pgn: string) => void;
+  onAnalyzePgn: (pgn: string, ownColor?: Color) => void;
   onBackHome: () => void;
 }
 
@@ -80,17 +80,28 @@ export function OnlineGameView({
     return last ? { from: last.from, to: last.to } : null;
   }, [chess]);
 
+  const prevGameIdRef = useRef<string | null>(initialGame?.id ?? null);
   const prevMovesLenRef = useRef(0);
 
-  // Sync game state and sound on remote updates
+  // Sync game state and sound on remote & local updates
   useEffect(() => {
-    if (!game) return;
-    const len = chess.history().length;
-    if (len > prevMovesLenRef.current) {
-      if (chess.inCheck()) playChessSound('check', soundEnabled);
-      else playChessSound('move', soundEnabled);
+    if (!game) {
+      prevGameIdRef.current = null;
+      prevMovesLenRef.current = 0;
+      return;
     }
-    prevMovesLenRef.current = len;
+    const hist = chess.history({ verbose: true });
+    const len = hist.length;
+    if (prevGameIdRef.current !== game.id) {
+      prevGameIdRef.current = game.id;
+      prevMovesLenRef.current = len;
+    } else if (len > prevMovesLenRef.current) {
+      const latest = hist[len - 1];
+      playChessSound(latest ? getChessMoveSoundType(latest) : 'move', soundEnabled);
+      prevMovesLenRef.current = len;
+    } else {
+      prevMovesLenRef.current = len;
+    }
 
     if (game.status === 'finished' && game.result) {
       const winner: 'w' | 'b' | 'draw' =
@@ -334,7 +345,7 @@ export function OnlineGameView({
       outcome,
       'Online-Partie'
     );
-    onAnalyzePgn(pgn);
+    onAnalyzePgn(pgn, myColor ?? undefined);
   };
 
   // Setup / Matchmaking Lobby
@@ -342,33 +353,33 @@ export function OnlineGameView({
     return (
       <section
         aria-labelledby="online-lobby-heading"
-        className="max-w-xl mx-auto rounded-[4px] border border-[#262B33] bg-[#181B20] p-6 space-y-5"
+        className="studio-panel max-w-xl mx-auto rounded-2xl p-6 sm:p-7 space-y-5"
       >
         <div>
           <h1
             id="online-lobby-heading"
-            className="font-display text-2xl font-bold text-[#F2F5F0]"
+            className="font-display text-2xl font-bold text-[#F6F8FC] tracking-tight"
           >
             Online spielen
           </h1>
-          <p className="text-sm text-[#8B94A3] mt-1">
+          <p className="text-sm text-[#9AA4B8] mt-1">
             Sobald ein zweiter Spieler die gleiche Bedenkzeit sucht, startet eure Partie automatisch.
           </p>
         </div>
 
         {!isSupabaseConfigured ? (
-          <div className="rounded-[4px] border border-[#2D333D] bg-[#14171C] p-4 space-y-2 text-sm text-[#B8C0CC]">
-            <p className="font-medium text-[#F0F3F7]">
+          <div className="studio-well rounded-xl p-4 space-y-2 text-sm text-[#C8D1E2]">
+            <p className="font-medium text-[#F6F8FC]">
               Supabase ist noch nicht konfiguriert
             </p>
-            <p className="text-xs text-[#8B94A3] leading-relaxed">
-              Die Echtzeit-Warteschlange (<span className="font-mono">matchmaking_queue</span>), Partien (<span className="font-mono">games</span>) und das Matchmaking-RPC liegen vollständig vorbereitet in <span className="font-mono text-[#D6DCE5]">supabase/setup.sql</span>. Hinterlege <span className="font-mono text-[#D6DCE5]">VITE_SUPABASE_URL</span> und <span className="font-mono text-[#D6DCE5]">VITE_SUPABASE_ANON_KEY</span> in deiner <span className="font-mono">.env</span> (bzw. GitHub Actions Variable/Secret), um live zu spielen.
+            <p className="text-xs text-[#9AA4B8] leading-relaxed">
+              Die Echtzeit-Warteschlange (<span className="font-mono">matchmaking_queue</span>), Partien (<span className="font-mono">games</span>) und das Matchmaking-RPC liegen vollständig vorbereitet in <span className="font-mono text-[#E0E7FF]">supabase/setup.sql</span>. Hinterlege <span className="font-mono text-[#E0E7FF]">VITE_SUPABASE_URL</span> und <span className="font-mono text-[#E0E7FF]">VITE_SUPABASE_ANON_KEY</span> in deiner <span className="font-mono">.env</span> (bzw. GitHub Actions Variable/Secret), um live zu spielen.
             </p>
           </div>
         ) : (
           <>
             <fieldset className="space-y-2">
-              <legend className="text-xs font-medium text-[#9AA4B2]">
+              <legend className="text-xs font-medium text-[#9AA4B8]">
                 Bedenkzeit
               </legend>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -379,10 +390,10 @@ export function OnlineGameView({
                     disabled={searching}
                     aria-pressed={timeControlId === tc.id}
                     onClick={() => setTimeControlId(tc.id)}
-                    className={`py-2 rounded-[4px] border font-mono text-xs font-semibold transition-colors disabled:opacity-60 ${
+                    className={`py-2 rounded-xl border font-mono text-xs font-semibold transition-all disabled:opacity-60 ${
                       timeControlId === tc.id
-                        ? 'border-[#5C9BE6] bg-[#1D2836] text-[#F2F5F0]'
-                        : 'border-[#2D333D] bg-[#14171C] text-[#C6CDD8] hover:border-[#414B59]'
+                        ? 'border-[#8B5CF6]/70 bg-gradient-to-r from-[#4285F4]/25 to-[#8B5CF6]/25 text-[#F6F8FC]'
+                        : 'border-white/[0.08] bg-white/[0.03] text-[#C8D1E2] hover:border-white/20'
                     }`}
                   >
                     {tc.label}
@@ -392,7 +403,7 @@ export function OnlineGameView({
             </fieldset>
 
             {error && (
-              <div role="alert" className="text-xs text-[#F0A4A2]">
+              <div role="alert" className="text-xs text-[#FCA5A5]">
                 {error}
               </div>
             )}
@@ -402,20 +413,20 @@ export function OnlineGameView({
                 type="button"
                 disabled={isSyncing}
                 onClick={() => void handleFindMatch()}
-                className="w-full py-3 rounded-[4px] bg-[#5C9BE6] text-sm font-semibold text-[#0E1319] hover:bg-[#70AAF0] disabled:opacity-60 transition-colors"
+                className="rgb-btn-primary w-full py-3 rounded-xl text-sm font-semibold disabled:opacity-60"
               >
                 {profile ? 'Gegner suchen' : 'Anmelden & Gegner suchen'}
               </button>
             ) : (
               <div className="space-y-3">
-                <div className="flex items-center justify-center gap-2 py-3 rounded-[4px] border border-[#2D3E52] bg-[#161F2A] text-sm text-[#D8E7F7]">
-                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                <div className="flex items-center justify-center gap-2 py-3 rounded-xl border border-[#6366F1]/45 bg-[#4285F4]/12 text-sm text-[#E0E7FF]">
+                  <Loader2 className="w-4 h-4 animate-spin text-[#7DD3FC]" aria-hidden="true" />
                   Suche nach einem Gegner ({timeControlId})…
                 </div>
                 <button
                   type="button"
                   onClick={() => void handleCancelSearch()}
-                  className="w-full py-2 rounded-[4px] border border-[#2D333D] bg-[#14171C] text-xs font-medium text-[#C6CDD8] hover:bg-[#22272F]"
+                  className="w-full py-2 rounded-xl border border-white/10 bg-white/[0.04] text-xs font-medium text-[#DCE3F0] hover:bg-white/[0.09] transition-colors"
                 >
                   Suche abbrechen
                 </button>
@@ -448,10 +459,10 @@ export function OnlineGameView({
     <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-6 items-start">
       <div className="w-full max-w-[600px] mx-auto lg:mx-0 space-y-2.5">
         <div className="flex items-center justify-between gap-3 px-1">
-          <span className="text-sm font-semibold text-[#E8ECF1] truncate">
+          <span className="text-sm font-semibold text-[#F2F4F9] truncate">
             {topName}
           </span>
-          <span className="font-mono text-sm font-semibold px-2.5 py-1 rounded-[4px] border border-[#2D333D] bg-[#181B20] text-[#E8ECF1]">
+          <span className="studio-well font-mono text-sm font-semibold px-3 py-1 rounded-lg text-[#F2F4F9]">
             {formatClockMs(topClock)}
           </span>
         </div>
@@ -466,25 +477,25 @@ export function OnlineGameView({
         />
 
         <div className="flex items-center justify-between gap-3 px-1">
-          <span className="text-sm font-semibold text-[#E8ECF1] truncate">
+          <span className="text-sm font-semibold text-[#F2F4F9] truncate">
             {bottomName}
           </span>
-          <span className="font-mono text-sm font-semibold px-2.5 py-1 rounded-[4px] border border-[#2D333D] bg-[#181B20] text-[#E8ECF1]">
+          <span className="studio-well font-mono text-sm font-semibold px-3 py-1 rounded-lg text-[#F2F4F9]">
             {formatClockMs(bottomClock)}
           </span>
         </div>
       </div>
 
-      <aside className="flex flex-col rounded-[4px] border border-[#262B33] bg-[#181B20] h-[440px] lg:h-[600px] overflow-hidden">
-        <div className="px-4 py-3 border-b border-[#262B33] flex items-center justify-between gap-2">
-          <div className="text-sm font-semibold text-[#F0F3F7] truncate">
+      <aside className="studio-panel flex flex-col rounded-2xl h-[440px] lg:h-[600px] overflow-hidden">
+        <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between gap-2 bg-black/20">
+          <div className="text-sm font-semibold text-[#F6F8FC] truncate">
             {game.white_username} vs. {game.black_username}
           </div>
           <button
             type="button"
             onClick={() => setFlipped((f) => !f)}
             aria-label="Brett drehen"
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border border-[#2D333D] bg-[#14171C] text-xs text-[#D6DCE5] hover:bg-[#22272F]"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-white/10 bg-white/[0.04] text-xs text-[#DCE3F0] hover:bg-white/[0.1] transition-colors"
           >
             <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
             Drehen
@@ -495,30 +506,30 @@ export function OnlineGameView({
           {moveRows.map((r) => (
             <div
               key={r.num}
-              className="grid grid-cols-[2.2rem_1fr_1fr] items-center py-1 px-1"
+              className="grid grid-cols-[2.2rem_1fr_1fr] items-center py-1 px-1.5 rounded-lg hover:bg-white/[0.04]"
             >
-              <span className="text-[#6E7785] text-right pr-2">{r.num}.</span>
-              <span className="text-[#E8ECF1]">{r.w}</span>
-              <span className="text-[#C6CDD8]">{r.b ?? ''}</span>
+              <span className="text-[#6C7689] text-right pr-2">{r.num}.</span>
+              <span className="text-[#F2F4F9]">{r.w}</span>
+              <span className="text-[#C8D1E2]">{r.b ?? ''}</span>
             </div>
           ))}
         </div>
 
         {error && (
-          <div role="alert" className="px-4 py-2 text-xs text-[#F0A4A2] border-t border-[#22272F]">
+          <div role="alert" className="px-4 py-2 text-xs text-[#FCA5A5] border-t border-white/[0.07]">
             {error}
           </div>
         )}
 
-        <div className="p-3 border-t border-[#262B33] grid grid-cols-2 gap-2">
+        <div className="p-3 border-t border-white/[0.08] grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={() => void handleOfferOrAcceptDraw()}
             disabled={Boolean(outcome) || isSyncing}
-            className={`inline-flex items-center justify-center gap-1.5 py-2 rounded-[4px] border text-xs font-medium disabled:opacity-45 ${
+            className={`inline-flex items-center justify-center gap-1.5 py-2 rounded-xl border text-xs font-medium disabled:opacity-45 transition-colors ${
               opponentOfferedDraw
-                ? 'border-[#7FA650] bg-[#222B1F] text-[#D7E6D1]'
-                : 'border-[#2D333D] bg-[#14171C] text-[#D6DCE5] hover:bg-[#22272F]'
+                ? 'border-[#34D399]/55 bg-[#34D399]/14 text-[#A7F3D0]'
+                : 'border-white/10 bg-white/[0.04] text-[#DCE3F0] hover:bg-white/[0.09]'
             }`}
           >
             <Handshake className="w-3.5 h-3.5" aria-hidden="true" />
@@ -528,7 +539,7 @@ export function OnlineGameView({
             type="button"
             onClick={() => void handleResign()}
             disabled={Boolean(outcome) || isSyncing}
-            className="inline-flex items-center justify-center gap-1.5 py-2 rounded-[4px] border border-[#5A2B2A] bg-[#241616] text-xs font-medium text-[#F0A4A2] hover:bg-[#2E1B1B] disabled:opacity-45"
+            className="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl border border-[#EF4444]/35 bg-[#2A1318]/80 text-xs font-medium text-[#FCA5A5] hover:bg-[#3A1920] disabled:opacity-45 transition-colors"
           >
             <Flag className="w-3.5 h-3.5" aria-hidden="true" />
             Aufgeben

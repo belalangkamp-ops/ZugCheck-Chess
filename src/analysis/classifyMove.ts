@@ -161,8 +161,10 @@ export function classifyMove(input: ClassificationInput): ClassificationResult {
     return { category: 'forced', epLoss, whiteEpBefore, whiteEpAfter };
   }
 
-  // 2. Opening book
-  if (inOpeningBook) {
+  const isCheckmate = new Chess(move.fenAfter).isCheckmate();
+
+  // 2. Opening book (never downgrade checkmates to mere book moves)
+  if (inOpeningBook && !isCheckmate) {
     return { category: 'book', epLoss, whiteEpBefore, whiteEpAfter };
   }
 
@@ -182,6 +184,11 @@ export function classifyMove(input: ClassificationInput): ClassificationResult {
     if (isSacrifice && (isEngineBestMove || epLoss <= 0.025)) {
       return { category: 'brilliant', epLoss, whiteEpBefore, whiteEpAfter };
     }
+  }
+
+  // 3.5. Checkmate finishes deserve Great highlight
+  if (isCheckmate) {
+    return { category: 'great', epLoss, whiteEpBefore, whiteEpAfter };
   }
 
   // 4. Great (!): game-deciding / only good move (clear gap to second-best in MultiPV)
