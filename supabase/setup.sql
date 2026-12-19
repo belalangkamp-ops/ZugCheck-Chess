@@ -35,6 +35,81 @@ create table if not exists public.profiles (
   constraint username_format check (username ~ '^[A-Za-z0-9_.-]{3,24}$')
 );
 
+-- Kompatibilität: Falls public.profiles bereits aus einem früheren Projekt
+-- (z. B. mit Spalte "id" statt "user_id") existiert, fehlende Spalten sicher nachrüsten
+do $$
+declare
+  v_id_type text;
+begin
+  if not exists (
+    select 1
+    from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'profiles'
+      and column_name = 'user_id'
+  ) then
+    alter table public.profiles add column user_id uuid;
+
+    select data_type into v_id_type
+    from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'profiles'
+      and column_name = 'id';
+
+    if v_id_type = 'uuid' then
+      execute 'update public.profiles set user_id = id where user_id is null';
+    end if;
+  end if;
+
+  if not exists (
+    select 1
+    from public.profiles
+    where user_id is null
+  ) then
+    alter table public.profiles alter column user_id set not null;
+  end if;
+
+  if not exists (
+    select 1
+    from pg_constraint con
+    join pg_attribute att
+      on att.attrelid = con.conrelid
+     and att.attnum = con.conkey[1]
+    where con.conrelid = 'public.profiles'::regclass
+      and con.contype in ('p', 'u')
+      and array_length(con.conkey, 1) = 1
+      and att.attname = 'user_id'
+  ) then
+    alter table public.profiles add constraint profiles_user_id_unique unique (user_id);
+  end if;
+
+  if not exists (
+    select 1
+    from pg_constraint
+    where conrelid = 'public.profiles'::regclass
+      and conname = 'profiles_user_id_fkey'
+  ) and not exists (
+    select 1
+    from public.profiles p
+    where p.user_id is not null
+      and not exists (select 1 from auth.users u where u.id = p.user_id)
+  ) then
+    alter table public.profiles
+      add constraint profiles_user_id_fkey
+      foreign key (user_id) references auth.users(id) on delete cascade;
+  end if;
+
+  alter table public.profiles add column if not exists username text;
+  alter table public.profiles add column if not exists elo integer not null default 1200;
+  alter table public.profiles add column if not exists games_played integer not null default 0;
+  alter table public.profiles add column if not exists wins integer not null default 0;
+  alter table public.profiles add column if not exists losses integer not null default 0;
+  alter table public.profiles add column if not exists draws integer not null default 0;
+  alter table public.profiles add column if not exists created_at timestamptz not null default now();
+  alter table public.profiles add column if not exists updated_at timestamptz not null default now();
+end;
+$$;
+
 create unique index if not exists profiles_username_lower_uidx
   on public.profiles (lower(username));
 
@@ -313,9 +388,21 @@ begin
     v_candidate := left(v_base, 19) || '_' || v_suffix::text;
   end loop;
 
-  insert into public.profiles (user_id, username, elo)
-  values (new.id, v_candidate, 1200)
-  on conflict (user_id) do nothing;
+  if exists (
+    select 1
+    from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'profiles'
+      and column_name = 'id'
+      and data_type = 'uuid'
+  ) then
+    execute 'insert into public.profiles (id, user_id, username, elo) values ($1, $1, $2, 1200) on conflict (user_id) do nothing'
+      using new.id, v_candidate;
+  else
+    insert into public.profiles (user_id, username, elo)
+    values (new.id, v_candidate, 1200)
+    on conflict (user_id) do nothing;
+  end if;
 
   return new;
 end;
