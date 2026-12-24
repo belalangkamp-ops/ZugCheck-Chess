@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import {
+  DEFAULT_BOARD_THEME_ID,
   getBoardTheme,
   loadSavedBoardThemeId,
   saveBoardThemeId,
@@ -14,8 +15,8 @@ interface BoardThemeContextValue {
 }
 
 const BoardThemeContext = createContext<BoardThemeContextValue>({
-  themeId: 'classic-green',
-  theme: getBoardTheme('classic-green'),
+  themeId: DEFAULT_BOARD_THEME_ID,
+  theme: getBoardTheme(DEFAULT_BOARD_THEME_ID),
   setThemeId: () => undefined,
 });
 

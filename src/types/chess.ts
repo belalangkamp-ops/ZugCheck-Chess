@@ -206,6 +206,10 @@ export interface ParsedMove {
   piece: string;
   flags: string;
   openingName?: string;
+  /** Remaining clock time in seconds parsed from PGN {[%clk ...]} */
+  clockSeconds?: number;
+  /** Time spent on this move in seconds */
+  timeSpentSeconds?: number;
 }
 
 export interface AnalyzedMove extends ParsedMove {
@@ -245,6 +249,7 @@ export interface GameHeaders {
   Result?: string;
   ECO?: string;
   Opening?: string;
+  TimeControl?: string;
 }
 
 export interface ParsedGame {
@@ -253,6 +258,7 @@ export interface ParsedGame {
   initialFen: string;
   moves: ParsedMove[];
   openingName?: string;
+  hasClockData?: boolean;
 }
 
 export type GamePhaseId = 'opening' | 'middlegame' | 'endgame';
@@ -262,17 +268,27 @@ export interface PhaseAccuracyStats {
   moveCount: number;
 }
 
+export interface SideTimeStats {
+  avgSeconds: number | null;
+  maxSeconds: number | null;
+  maxMoveLabel: string | null;
+  maxMovePly: number | null;
+  totalSpentSeconds: number;
+}
+
 export interface SideSummary {
   accuracy: number;
   estimatedElo: number;
   counts: Record<MoveCategory, number>;
   avgEpLoss: number;
   phases: Record<GamePhaseId, PhaseAccuracyStats>;
+  timeStats: SideTimeStats;
 }
 
 export interface GameAnalysisSummary {
   white: SideSummary;
   black: SideSummary;
+  hasClockData: boolean;
 }
 
 export interface ChessAnalysisOptions {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, type Color, type PieceSymbol } from 'chess.js';
-import { Flag, Handshake, Play, RotateCw } from 'lucide-react';
+import { Flag, Handshake, Palette, Play, RotateCw } from 'lucide-react';
 import { StockfishEngine } from '../engine/stockfishWorker';
 import { calculateEpLoss } from '../analysis/expectedPoints';
 import {
@@ -25,6 +25,7 @@ import type { TimeControlId } from '../lib/supabase';
 import { getChessMoveSoundType, playChessSound } from '../utils/sound';
 import { PlayableBoard } from './PlayableBoard';
 import { GameResultOverlay } from './GameResultOverlay';
+import { BoardThemePicker } from './BoardThemePicker';
 
 type ColorChoice = 'w' | 'b' | 'random';
 
@@ -69,6 +70,7 @@ export function BotGameView({
   const [botThinking, setBotThinking] = useState(false);
   const [drawMessage, setDrawMessage] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<GameOutcome | null>(null);
+  const [designMenuOpen, setDesignMenuOpen] = useState(false);
 
   const [whiteTimeMs, setWhiteTimeMs] = useState<number | null>(600_000);
   const [blackTimeMs, setBlackTimeMs] = useState<number | null>(600_000);
@@ -82,6 +84,7 @@ export function BotGameView({
     b: 600_000,
   });
   clocksRef.current = { w: whiteTimeMs, b: blackTimeMs };
+  const moveClocksRef = useRef<Array<number | null>>([]);
   const lastPlayerMoveRef = useRef<{
     fenBefore: string;
     fenAfter: string;
@@ -131,6 +134,7 @@ export function BotGameView({
       }
       chessRef.current = instance;
       lastPlayerMoveRef.current = null;
+      moveClocksRef.current = [];
 
       const tc = getTimeControl('none');
       setTimeControlId('none');
@@ -222,7 +226,10 @@ export function BotGameView({
         };
       }
 
-      // Apply increment
+      // Apply increment & snapshot clock for PGN {[%clk ...]} export
+      const rawClockBeforeInc = mover === 'w' ? clocksRef.current.w : clocksRef.current.b;
+      const clockAfterMoveMs =
+        rawClockBeforeInc === null ? null : rawClockBeforeInc + preset.incrementMs;
       if (preset.incrementMs > 0) {
         if (mover === 'w') {
           setWhiteTimeMs((p) => (p === null ? null : p + preset.incrementMs));
@@ -230,6 +237,9 @@ export function BotGameView({
           setBlackTimeMs((p) => (p === null ? null : p + preset.incrementMs));
         }
       }
+      moveClocksRef.current.push(
+        clockAfterMoveMs !== null ? Math.round((clockAfterMoveMs / 1000) * 10) / 10 : null
+      );
 
       setFen(chess.fen());
       setMovesSan(chess.history());
@@ -375,6 +385,7 @@ export function BotGameView({
 
     chessRef.current = new Chess();
     lastPlayerMoveRef.current = null;
+    moveClocksRef.current = [];
     setBotElo(parsed.value);
     setPlayerColor(chosenColor);
     setFlipped(chosenColor === 'b');
@@ -416,12 +427,20 @@ export function BotGameView({
   };
 
   const handleAnalyze = () => {
+    const tcHeader =
+      preset.initialMs !== null
+        ? `${Math.round(preset.initialMs / 1000)}+${Math.round(preset.incrementMs / 1000)}`
+        : undefined;
     const pgn = exportGamePgn(
       chessRef.current,
       whiteName,
       blackName,
       outcome,
-      `Bot-Partie (Elo ${botElo})`
+      `Bot-Partie (Elo ${botElo})`,
+      {
+        moveClockSeconds: moveClocksRef.current,
+        timeControlHeader: tcHeader,
+      }
     );
     onAnalyzePgn(pgn, playerColor);
   };
@@ -660,6 +679,20 @@ export function BotGameView({
             )}
             <button
               type="button"
+              onClick={() => setDesignMenuOpen((o) => !o)}
+              aria-expanded={designMenuOpen}
+              aria-label="Brett-Design"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition-colors ${
+                designMenuOpen
+                  ? 'border-cyan-400/55 bg-cyan-500/20 text-cyan-100'
+                  : 'border-white/10 bg-white/[0.04] text-[#D8E0F0] hover:bg-white/[0.08]'
+              }`}
+            >
+              <Palette className="w-3.5 h-3.5" aria-hidden="true" />
+              Design
+            </button>
+            <button
+              type="button"
               onClick={() => setFlipped((f) => !f)}
               aria-label="Brett drehen"
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-white/10 bg-white/[0.04] text-xs text-[#D8E0F0] hover:bg-white/[0.08] transition-colors"
@@ -669,6 +702,22 @@ export function BotGameView({
             </button>
           </div>
         </div>
+
+        {designMenuOpen && (
+          <div className="px-3.5 py-3 border-b border-white/[0.08] bg-black/35 space-y-2">
+            <div className="flex items-center justify-between text-xs font-medium text-[#D8E0F0]">
+              <span>Brett- &amp; Figuren-Design (25)</span>
+              <button
+                type="button"
+                onClick={() => setDesignMenuOpen(false)}
+                className="text-[#8F99B0] hover:text-white"
+              >
+                Fertig
+              </button>
+            </div>
+            <BoardThemePicker compact onSelect={() => setDesignMenuOpen(false)} />
+          </div>
+        )}
 
         {initialPractice && (
           <div className="px-4 py-2 border-b border-white/[0.07] bg-white/[0.02] flex items-center justify-between gap-2 text-xs">

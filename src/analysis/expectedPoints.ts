@@ -147,3 +147,48 @@ export function averageAccuracy(epLosses: number[]): number {
   const sum = epLosses.reduce((acc, loss) => acc + moveAccuracyFromEpLoss(loss), 0);
   return Math.round((sum / epLosses.length) * 10) / 10;
 }
+
+export interface WdlPercentages {
+  whiteWinPct: number;
+  drawPct: number;
+  blackWinPct: number;
+}
+
+/**
+ * Estimates Stockfish/Chess.com-style Win / Draw / Loss percentages from a score.
+ * Guarantees whiteWinPct + drawPct + blackWinPct === 100.
+ */
+export function expectedWdlPercentages(
+  score: ScoreValue,
+  sideToMove: Color = 'w'
+): WdlPercentages {
+  if (score.mate !== null) {
+    if (score.mate === 0) {
+      return sideToMove === 'w'
+        ? { whiteWinPct: 0, drawPct: 0, blackWinPct: 100 }
+        : { whiteWinPct: 100, drawPct: 0, blackWinPct: 0 };
+    }
+    return score.mate > 0
+      ? { whiteWinPct: 100, drawPct: 0, blackWinPct: 0 }
+      : { whiteWinPct: 0, drawPct: 0, blackWinPct: 100 };
+  }
+
+  const ep = scoreToWhiteExpectedPoints(score, sideToMove);
+  const closenessToEqual = Math.max(0, 1 - Math.abs(ep - 0.5) * 2);
+  // Equal positions have ~42% draw chance; lopsided positions approach 0%
+  const rawDraw = Math.round(42 * Math.pow(closenessToEqual, 1.35));
+  const drawPct = Math.max(0, Math.min(48, rawDraw));
+  const nonDraw = 100 - drawPct;
+
+  // Solve: ep = whiteWin + 0.5 * draw => whiteWin = ep*100 - 0.5*draw
+  const rawWhite = Math.round(ep * 100 - 0.5 * drawPct);
+  const whiteWinPct = Math.max(0, Math.min(nonDraw, rawWhite));
+  const blackWinPct = Math.max(0, nonDraw - whiteWinPct);
+
+  return {
+    whiteWinPct,
+    drawPct,
+    blackWinPct,
+  };
+}
+

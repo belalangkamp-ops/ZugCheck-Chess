@@ -119,15 +119,30 @@ export function needsPromotion(chess: Chess, from: string, to: string): boolean 
   return moves.some((m) => m.to === to && Boolean(m.promotion));
 }
 
+function formatPgnClockSeconds(sec: number): string {
+  const clamped = Math.max(0, sec);
+  const h = Math.floor(clamped / 3600);
+  const m = Math.floor((clamped % 3600) / 60);
+  const s = Math.floor(clamped % 60);
+  const tenths = Math.floor((clamped - Math.floor(clamped)) * 10);
+  const base = `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  return tenths > 0 && clamped < 60 ? `${base}.${tenths}` : base;
+}
+
 /**
- * Exports clean PGN with player names, optional custom starting FEN, and result header ready for ChessAnalysis.
+ * Exports clean PGN with player names, optional custom starting FEN, optional {[%clk ...]} timestamps,
+ * and result header ready for ChessAnalysis.
  */
 export function exportGamePgn(
   chess: Chess,
   whiteName: string,
   blackName: string,
   outcome: GameOutcome | null,
-  event = 'ZugCheck-Chess Partie'
+  event = 'ZugCheck-Chess Partie',
+  options?: {
+    moveClockSeconds?: Array<number | null>;
+    timeControlHeader?: string;
+  }
 ): string {
   const originalHeaders = chess.header();
   const hasCustomStart = originalHeaders.SetUp === '1' && Boolean(originalHeaders.FEN);
@@ -136,13 +151,20 @@ export function exportGamePgn(
     : new Chess();
 
   const rawMoves = chess.history();
-  for (const san of rawMoves) {
+  rawMoves.forEach((san, idx) => {
     clone.move(san);
-  }
+    const clk = options?.moveClockSeconds?.[idx];
+    if (typeof clk === 'number' && Number.isFinite(clk)) {
+      clone.setComment(`[%clk ${formatPgnClockSeconds(clk)}]`);
+    }
+  });
   clone.header('Event', event);
   clone.header('Date', new Date().toISOString().slice(0, 10).replace(/-/g, '.'));
   clone.header('White', whiteName);
   clone.header('Black', blackName);
+  if (options?.timeControlHeader) {
+    clone.header('TimeControl', options.timeControlHeader);
+  }
   clone.header('Result', outcome?.result ?? '*');
   if (hasCustomStart && originalHeaders.FEN) {
     clone.header('SetUp', '1');

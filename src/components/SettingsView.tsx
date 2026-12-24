@@ -18,7 +18,7 @@ export function SettingsView({
   return (
     <section
       aria-labelledby="settings-heading"
-      className="max-w-2xl mx-auto studio-panel rounded-2xl p-6 sm:p-7 space-y-6"
+      className="max-w-4xl mx-auto studio-panel rounded-2xl p-6 sm:p-7 space-y-6"
     >
       <div>
         <h1
@@ -79,9 +79,9 @@ export function SettingsView({
 
         <div className="py-4 space-y-3">
           <div>
-            <div className="text-sm font-medium text-[#EDF0F7]">Brett-Design</div>
+            <div className="text-sm font-medium text-[#EDF0F7]">Brett- &amp; Figuren-Designs (25 Varianten)</div>
             <div className="text-xs text-[#8F99B0]">
-              Wähle aus 6 Schachbrett-Farben – gilt sofort für Analyse, Bot und Online-Partien
+              Wähle aus 25 Brett- &amp; Figuren-Stilen inklusive Xiangqi-Spezialbrett – gilt sofort für Analyse, Bot und Online-Partien
             </div>
           </div>
           <BoardThemePicker />

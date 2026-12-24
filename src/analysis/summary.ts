@@ -5,6 +5,7 @@ import type {
   MoveCategory,
   PhaseAccuracyStats,
   SideSummary,
+  SideTimeStats,
 } from '../types/chess';
 import { averageAccuracy } from './expectedPoints';
 import { detectMovePhase, estimateGamePerformanceElo } from './coachInsights';
@@ -22,6 +23,39 @@ function emptyCounts(): Record<MoveCategory, number> {
     mistake: 0,
     miss: 0,
     blunder: 0,
+  };
+}
+
+function summarizeSideTime(moves: AnalyzedMove[]): SideTimeStats {
+  const timed = moves.filter(
+    (m) => typeof m.timeSpentSeconds === 'number' && Number.isFinite(m.timeSpentSeconds)
+  );
+  if (timed.length === 0) {
+    return {
+      avgSeconds: null,
+      maxSeconds: null,
+      maxMoveLabel: null,
+      maxMovePly: null,
+      totalSpentSeconds: 0,
+    };
+  }
+
+  let totalSpent = 0;
+  let longest = timed[0];
+  for (const m of timed) {
+    const val = m.timeSpentSeconds ?? 0;
+    totalSpent += val;
+    if (val > (longest.timeSpentSeconds ?? 0)) {
+      longest = m;
+    }
+  }
+
+  return {
+    avgSeconds: Math.round((totalSpent / timed.length) * 10) / 10,
+    maxSeconds: longest.timeSpentSeconds ?? 0,
+    maxMoveLabel: `${longest.moveNumber}.${longest.color === 'b' ? '..' : ''} ${longest.san}`,
+    maxMovePly: longest.ply,
+    totalSpentSeconds: Math.round(totalSpent * 10) / 10,
   };
 }
 
@@ -90,12 +124,13 @@ function summarizeMoves(
       middlegame: buildPhaseStats('middlegame'),
       endgame: buildPhaseStats('endgame'),
     },
+    timeStats: summarizeSideTime(moves),
   };
 }
 
 /**
  * Computes per-side accuracy, estimated Game Rating (Elo), phase accuracies,
- * and move classification counts.
+ * time management stats, and move classification counts.
  */
 export function buildGameSummary(
   moves: AnalyzedMove[],
@@ -103,8 +138,10 @@ export function buildGameSummary(
 ): GameAnalysisSummary {
   const whiteMoves = moves.filter((m) => m.color === 'w');
   const blackMoves = moves.filter((m) => m.color === 'b');
+  const hasClockData = moves.some((m) => m.clockSeconds !== undefined);
   return {
     white: summarizeMoves(whiteMoves, headers?.WhiteElo),
     black: summarizeMoves(blackMoves, headers?.BlackElo),
+    hasClockData,
   };
 }

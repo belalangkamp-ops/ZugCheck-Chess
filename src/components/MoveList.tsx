@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { CATEGORY_META, type AnalyzedMove, type ParsedMove } from '../types/chess';
 import { formatScoreCompact } from '../analysis/expectedPoints';
+import { formatMoveTimeSpent } from '../analysis/pgnParser';
 import {
   isFilteredKeyMoveCategory,
   matchesReviewColor,
@@ -17,7 +18,7 @@ interface MoveListProps {
 
 /**
  * Clean 2-column algebraic move list with subtle RGB-studio highlight rings
- * for Brilliant / Great / Excellent own moves and compact evaluations.
+ * for Brilliant / Great / Excellent own moves, compact evaluations, and move time spent.
  */
 export function MoveList({
   moves,
@@ -73,6 +74,8 @@ export function MoveList({
     const isActive = move.ply === currentPly;
     const dimmedOut =
       analyzed !== undefined && !matchesReviewColor(move, colorFilter);
+    const timeLabel = formatMoveTimeSpent(move.timeSpentSeconds);
+    const isSlowThink = (move.timeSpentSeconds ?? 0) >= 20;
 
     return (
       <button
@@ -89,7 +92,7 @@ export function MoveList({
               }
             : undefined
         }
-        className={`group flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+        className={`group flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
           isActive
             ? 'bg-gradient-to-r from-indigo-500/30 via-violet-500/25 to-cyan-500/20 text-white ring-1 ring-indigo-400/55'
             : isStrong
@@ -113,11 +116,22 @@ export function MoveList({
             </span>
           )}
         </span>
-        {showDetailsForColor && analyzed && (
-          <span className="font-mono text-[11px] text-[#8F99B0] whitespace-nowrap shrink-0">
-            {formatScoreCompact(analyzed.evalAfter.score, analyzed.evalAfter.sideToMove)}
-          </span>
-        )}
+        <span className="flex items-center gap-1.5 shrink-0">
+          {timeLabel && (
+            <span
+              className={`font-mono tabular-nums text-[10px] ${
+                isSlowThink ? 'text-amber-300/90' : 'text-[#6D7890]'
+              }`}
+            >
+              {timeLabel}
+            </span>
+          )}
+          {showDetailsForColor && analyzed && (
+            <span className="font-mono tabular-nums text-[11px] text-[#8F99B0] whitespace-nowrap">
+              {formatScoreCompact(analyzed.evalAfter.score, analyzed.evalAfter.sideToMove)}
+            </span>
+          )}
+        </span>
       </button>
     );
   };

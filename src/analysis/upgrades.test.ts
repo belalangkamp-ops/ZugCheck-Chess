@@ -82,13 +82,26 @@ test('getHighlightCallout returns German callout only for Brilliant, Great, and 
   assert.equal(isStrongHighlightCategory('book'), false);
 });
 
-test('boardThemes exposes 6 unique designs with safe fallback', () => {
-  assert.equal(BOARD_THEMES.length, 6);
+test('boardThemes exposes exactly 25 numbered designs (1..25) including Xiangqi and safe fallback', () => {
+  assert.equal(BOARD_THEMES.length, 25);
   const ids = new Set(BOARD_THEMES.map((t) => t.id));
-  assert.equal(ids.size, 6);
-  assert.equal(getBoardTheme('walnut').name, 'Walnuss-Holz');
-  assert.equal(getBoardTheme('ocean').name, 'Ozean-Schiefer');
-  assert.equal(getBoardTheme('unknown-id').id, 'classic-green');
+  const numbers = BOARD_THEMES.map((t) => t.number);
+  assert.equal(ids.size, 25);
+  assert.deepEqual(
+    numbers,
+    Array.from({ length: 25 }, (_, idx) => idx + 1)
+  );
+  assert.equal(BOARD_THEMES[0].id, 'classic-warm-wood');
+  assert.equal(getBoardTheme('xiangqi-wood').number, 21);
+  assert.equal(getBoardTheme('xiangqi-wood').surfaceEffect, 'xiangqi');
+  assert.equal(getBoardTheme('xiangqi-wood').pieceTheme.style, 'xiangqi');
+  assert.equal(getBoardTheme('neon-cyber-blue-gold').pieceTheme.style, 'neon-wire');
+  assert.equal(getBoardTheme('hexagon-cyber-teal').surfaceEffect, 'hex-cyber');
+  assert.equal(getBoardTheme('checkerboard-bw-diagonal').number, 25);
+  assert.equal(getBoardTheme('checkerboard-bw-diagonal').surfaceEffect, 'diagonal-flare');
+  // Legacy & unknown IDs safely fall back to theme #1
+  assert.equal(getBoardTheme('classic-green').id, 'classic-warm-wood');
+  assert.equal(getBoardTheme('unknown-id').id, 'classic-warm-wood');
 });
 
 test('calculateAdaptiveBotThinkMs thinks noticeably longer after strong player moves', () => {
@@ -414,5 +427,164 @@ test('openingExplorer returns WDL book moves, supports transpositions, and track
   assert.equal(theory.departurePly, 5);
   assert.ok(theory.departureMoveLabel?.includes('h6'));
 });
+
+import { getMaterialCaptureState } from './material';
+import { expectedWdlPercentages } from './expectedPoints';
+import {
+  formatClockSeconds,
+  formatMoveTimeSpent,
+  parseClockTokenToSeconds,
+} from './pgnParser';
+import { exportGamePgn } from '../game/chessRules';
+
+test('getMaterialCaptureState orders captured pieces Q-R-B-N-P and computes +N advantage', () => {
+  const startState = getMaterialCaptureState(new Chess().fen());
+  assert.deepEqual(startState.capturedByWhite, []);
+  assert.deepEqual(startState.capturedByBlack, []);
+  assert.equal(startState.advantage.color, null);
+  assert.equal(startState.advantage.points, 0);
+
+  // White lost Queen & Pawn (missing 10 pts); Black lost Queen & Knight (missing 12 pts) -> White leads by +2
+  const fen = 'r1bk1bnr/pppppppp/8/8/8/8/PPPPPPP1/RNB1KBNR w KQ - 0 1';
+  const mat = getMaterialCaptureState(fen);
+  assert.deepEqual(mat.capturedByWhite, ['q', 'n']);
+  assert.deepEqual(mat.capturedByBlack, ['q', 'p']);
+  assert.equal(mat.advantage.color, 'w');
+  assert.equal(mat.advantage.points, 2);
+});
+
+test('expectedWdlPercentages always sums to 100 across equal, winning, and mate scores', () => {
+  const equal = expectedWdlPercentages({ cp: 0, mate: null }, 'w');
+  assert.equal(equal.whiteWinPct + equal.drawPct + equal.blackWinPct, 100);
+  assert.ok(equal.drawPct >= 35);
+
+  const whiteEdge = expectedWdlPercentages({ cp: 320, mate: null }, 'w');
+  assert.equal(whiteEdge.whiteWinPct + whiteEdge.drawPct + whiteEdge.blackWinPct, 100);
+  assert.ok(whiteEdge.whiteWinPct > whiteEdge.blackWinPct);
+
+  const mateForWhite = expectedWdlPercentages({ cp: null, mate: 2 }, 'w');
+  assert.deepEqual(mateForWhite, { whiteWinPct: 100, drawPct: 0, blackWinPct: 0 });
+
+  const checkmatedWhite = expectedWdlPercentages({ cp: null, mate: 0 }, 'w');
+  assert.deepEqual(checkmatedWhite, { whiteWinPct: 0, drawPct: 0, blackWinPct: 100 });
+});
+
+test('parsePgnGame parses {[%clk ...]} tokens, calculates spent time with increment, and summarizes time stats', () => {
+  assert.equal(parseClockTokenToSeconds('0:09:42.5'), 582.5);
+  assert.equal(formatClockSeconds(582), '09:42');
+  assert.equal(formatClockSeconds(8.4), '0:08,4');
+  assert.equal(formatMoveTimeSpent(4.3), '4,3s');
+  assert.equal(formatMoveTimeSpent(75), '1m 15s');
+
+  const pgn = `[Event "Test Clock"]
+[TimeControl "600+2"]
+
+1. e4 {[%clk 0:09:57]} e5 {[%clk 0:09:50]} 2. Nf3 {[%clk 0:09:39]} Nc6 {[%clk 0:09:44]}`;
+  const parsed = parsePgnGame(pgn);
+  assert.equal(parsed.hasClockData, true);
+  // White ply 0: 600 + 2 - 597 = 5s; White ply 2: 597 + 2 - 579 = 20s
+  assert.equal(parsed.moves[0].clockSeconds, 597);
+  assert.equal(parsed.moves[0].timeSpentSeconds, 5);
+  assert.equal(parsed.moves[1].timeSpentSeconds, 12);
+  assert.equal(parsed.moves[2].timeSpentSeconds, 20);
+  // Black ply 3: 590 + 2 - 584 = 8s
+  assert.equal(parsed.moves[3].timeSpentSeconds, 8);
+
+  const mockAnalyzed: AnalyzedMove[] = parsed.moves.map((m) => ({
+    ...m,
+    evalBefore: {
+      fen: m.fenBefore,
+      depth: 15,
+      sideToMove: m.color,
+      lines: [],
+      bestMoveUci: m.uci,
+      score: { cp: 15, mate: null },
+      whiteEp: 0.52,
+    },
+    evalAfter: {
+      fen: m.fenAfter,
+      depth: 15,
+      sideToMove: m.color === 'w' ? 'b' : 'w',
+      lines: [],
+      bestMoveUci: null,
+      score: { cp: 15, mate: null },
+      whiteEp: 0.52,
+    },
+    whiteEpBefore: 0.52,
+    whiteEpAfter: 0.52,
+    epLoss: 0.004,
+    cpDeltaForMover: 0,
+    category: 'best',
+    bestMoveUci: m.uci,
+    bestMoveSan: m.san,
+    topLines: [],
+  }));
+
+  const summary = buildGameSummary(mockAnalyzed);
+  assert.equal(summary.hasClockData, true);
+  assert.equal(summary.white.timeStats.avgSeconds, 12.5);
+  assert.equal(summary.white.timeStats.maxSeconds, 20);
+  assert.equal(summary.white.timeStats.maxMoveLabel, '2. Nf3');
+
+  // Round-trip exportGamePgn with clock timestamps
+  const game = new Chess();
+  game.move('e4');
+  game.move('e5');
+  const exported = exportGamePgn(game, 'Ich', 'Bot', null, 'Test', {
+    moveClockSeconds: [596, 591],
+    timeControlHeader: '600+0',
+  });
+  const reparsed = parsePgnGame(exported);
+  assert.equal(reparsed.hasClockData, true);
+  assert.equal(reparsed.moves[0].clockSeconds, 596);
+  assert.equal(reparsed.moves[1].clockSeconds, 591);
+});
+
+test('generateCoachInsight detects pins, highlights board squares, and applies persona flavor', () => {
+  // 1. e4 e5 2. Nf3 Nc6 3. d4 d6 4. Bb5 pins Nc6 to the Black King on e8
+  const pgn = '1. e4 e5 2. Nf3 Nc6 3. d4 d6 4. Bb5';
+  const parsed = parsePgnGame(pgn);
+  const pinMove = parsed.moves[parsed.moves.length - 1];
+  assert.equal(pinMove.san, 'Bb5');
+
+  const analyzedPin: AnalyzedMove = {
+    ...pinMove,
+    evalBefore: {
+      fen: pinMove.fenBefore,
+      depth: 15,
+      sideToMove: 'w',
+      lines: [],
+      bestMoveUci: pinMove.uci,
+      score: { cp: 35, mate: null },
+      whiteEp: 0.53,
+    },
+    evalAfter: {
+      fen: pinMove.fenAfter,
+      depth: 15,
+      sideToMove: 'b',
+      lines: [],
+      bestMoveUci: null,
+      score: { cp: 35, mate: null },
+      whiteEp: 0.53,
+    },
+    whiteEpBefore: 0.53,
+    whiteEpAfter: 0.53,
+    epLoss: 0.002,
+    cpDeltaForMover: 0,
+    category: 'best',
+    bestMoveUci: pinMove.uci,
+    bestMoveSan: pinMove.san,
+    topLines: [],
+  };
+
+  const classicInsight = generateCoachInsight(analyzedPin, 'classic');
+  assert.equal(classicInsight.tag, 'Fesselung');
+  assert.ok(classicInsight.headline.includes('c6'));
+  assert.deepEqual(classicInsight.highlightSquares, ['b5', 'c6']);
+
+  const professorInsight = generateCoachInsight(analyzedPin, 'professor');
+  assert.ok(professorInsight.explanation.includes('Strukturell'));
+});
+
 
 

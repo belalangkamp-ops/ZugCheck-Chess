@@ -7,6 +7,7 @@ import { squareToBoardGridCoords } from '../game/pieceAnimation';
 import { usePieceSlideAnimation } from '../game/usePieceSlideAnimation';
 import { useBoardTheme } from '../lib/BoardThemeContext';
 import { BoardArrowsOverlay, type BoardArrowSpec } from './BoardArrowsOverlay';
+import { BoardSurfaceOverlay } from './BoardSurfaceOverlay';
 
 interface PlayableBoardProps {
   fen: string;
@@ -21,6 +22,7 @@ interface PlayableBoardProps {
   showThreatArrow?: boolean;
   ideaMoveUci?: string | null;
   showIdeaArrow?: boolean;
+  previewMoveUci?: string | null;
   hintSquare?: string | null;
   moveBadgeCategory?: MoveCategory | null;
   moveBadgeSquare?: string | null;
@@ -53,6 +55,7 @@ export function PlayableBoard({
   showThreatArrow = false,
   ideaMoveUci = null,
   showIdeaArrow = false,
+  previewMoveUci = null,
   hintSquare = null,
   moveBadgeCategory = null,
   moveBadgeSquare = null,
@@ -124,6 +127,9 @@ export function PlayableBoard({
     if (showThreatArrow && threatMoveUci && threatMoveUci.length >= 4) {
       list.push({ uci: threatMoveUci, color: 'red' });
     }
+    if (previewMoveUci && previewMoveUci.length >= 4) {
+      list.push({ uci: previewMoveUci, color: 'cyan' });
+    }
     return list;
   }, [
     showBestMoveArrow,
@@ -132,6 +138,7 @@ export function PlayableBoard({
     threatMoveUci,
     showIdeaArrow,
     ideaMoveUci,
+    previewMoveUci,
   ]);
 
   const badgePos =
@@ -176,14 +183,25 @@ export function PlayableBoard({
     onMove(from, to, promo);
   };
 
+  const usesLightLegalDot =
+    theme.surfaceEffect === 'neon-grid' ||
+    theme.surfaceEffect === 'cosmic' ||
+    theme.surfaceEffect === 'hex-cyber' ||
+    theme.id === 'antique-bronze-taupe' ||
+    theme.id === 'copper-brushed-gold';
+
   return (
     <div
-      className="board-rgb-frame w-full"
+      className="w-full p-[3px] rounded-[10px] transition-[background,box-shadow] duration-200"
+      style={{
+        background: theme.frameBackground,
+        boxShadow: theme.frameShadow,
+      }}
       data-testid="playable-board"
       data-fen={fen}
       data-theme={theme.id}
     >
-      <div className="relative aspect-square w-full select-none rounded-[8px] overflow-hidden bg-[#0E1017]">
+      <div className="relative aspect-square w-full select-none rounded-[7px] overflow-hidden bg-[#0E1017]">
         <div className="grid grid-cols-8 grid-rows-8 w-full h-full">
           {orderedRanks.map((rank, rIdx) =>
             orderedFiles.map((file, fIdx) => {
@@ -264,13 +282,17 @@ export function PlayableBoard({
                   {isLegalTarget && !isCaptureTarget && (
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute z-20 w-[26%] h-[26%] rounded-full bg-black/28"
+                      className={`pointer-events-none absolute z-20 w-[26%] h-[26%] rounded-full ${
+                        usesLightLegalDot ? 'bg-cyan-200/45' : 'bg-black/28'
+                      }`}
                     />
                   )}
                   {isLegalTarget && isCaptureTarget && (
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute z-20 inset-[6%] rounded-full border-[4px] border-black/28"
+                      className={`pointer-events-none absolute z-20 inset-[6%] rounded-full border-[4px] ${
+                        usesLightLegalDot ? 'border-cyan-200/50' : 'border-black/28'
+                      }`}
                     />
                   )}
 
@@ -288,6 +310,9 @@ export function PlayableBoard({
             })
           )}
         </div>
+
+        {/* Procedural board texture / pattern / Xiangqi lines */}
+        <BoardSurfaceOverlay theme={theme} />
 
         {/* Smooth sliding piece animation overlay */}
         {activeSlide && (

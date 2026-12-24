@@ -13,6 +13,7 @@ import {
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
+  Clock,
   GitBranch,
   Palette,
   RotateCw,
@@ -33,10 +34,20 @@ import {
   type PvLine,
 } from '../types/chess';
 import { StockfishEngine } from '../engine/stockfishWorker';
-import { parsePgnGame, singleUciToSan } from '../analysis/pgnParser';
+import {
+  formatClockSeconds,
+  parsePgnGame,
+  parseTimeControlHeader,
+  singleUciToSan,
+} from '../analysis/pgnParser';
 import { classifyMove } from '../analysis/classifyMove';
 import { calculateEpLoss } from '../analysis/expectedPoints';
-import { buildLineReplaySteps, type LineReplayStep } from '../analysis/coachInsights';
+import {
+  buildLineReplaySteps,
+  type CoachPersonaId,
+  type LineReplayStep,
+} from '../analysis/coachInsights';
+import { getMaterialCaptureState } from '../analysis/material';
 import {
   buildNullMoveThreatFen,
   detectTacticalThreats,
@@ -65,6 +76,8 @@ import { EvaluationBar } from './EvaluationBar';
 import { EvaluationChart } from './EvaluationChart';
 import { MoveList } from './MoveList';
 import { OpeningExplorerPanel } from './OpeningExplorerPanel';
+import { ReportSidebarTab } from './ReportSidebarTab';
+import { CapturedPiecesStrip } from './CapturedPiecesStrip';
 import {
   MoveDetailPanel,
   type RetryPanelState,
@@ -171,7 +184,10 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
     const [profileId, setProfileId] = useState<AnalysisProfileId>(initialProfileId);
     const [colorFilter, setColorFilter] = useState<ReviewColorFilter>(initialColorFilter);
     const [focusMode, setFocusMode] = useState<ReviewFocusMode>('filtered');
-    const [sidebarTab, setSidebarTab] = useState<'moves' | 'explorer'>('moves');
+    const [sidebarTab, setSidebarTab] = useState<'moves' | 'explorer' | 'report'>('moves');
+    const [coachPersona, setCoachPersona] = useState<CoachPersonaId>('classic');
+    const [previewArrowUci, setPreviewArrowUci] = useState<string | null>(null);
+    const [coachHighlightSquares, setCoachHighlightSquares] = useState<string[]>([]);
     const [boardThemeMenuOpen, setBoardThemeMenuOpen] = useState(false);
     const [fastForwardTarget, setFastForwardTarget] = useState<number | null>(null);
     const [fastForwardAnimMs, setFastForwardAnimMs] = useState<number>(185);
@@ -1465,6 +1481,27 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
       () => getOpeningExplorerData(displayFen),
       [displayFen]
     );
+    const materialState = useMemo(
+      () => getMaterialCaptureState(displayFen),
+      [displayFen]
+    );
+
+    const playerClocks = useMemo(() => {
+      if (!game?.hasClockData) {
+        return { w: undefined, b: undefined };
+      }
+      const { initialSec } = parseTimeControlHeader(game.headers.TimeControl);
+      let wClock: number | undefined = initialSec ?? undefined;
+      let bClock: number | undefined = initialSec ?? undefined;
+      for (let i = 0; i <= currentPly && i < game.moves.length; i++) {
+        const mv = game.moves[i];
+        if (mv.clockSeconds !== undefined) {
+          if (mv.color === 'w') wClock = mv.clockSeconds;
+          else bClock = mv.clockSeconds;
+        }
+      }
+      return { w: wClock, b: bClock };
+    }, [game, currentPly]);
 
     const displayLastMove =
       reviewSubMode.type === 'retry'
@@ -1610,9 +1647,9 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
         >
           {/* Left column: Players + Eval Bar + Chessboard + Highlight Stepper + Controls */}
           <div className="w-full max-w-[640px] mx-auto lg:mx-0 space-y-2.5">
-            {/* Top player bar */}
+            {/* Top player bar (with Captured Pieces, Material +N & Live Clock) */}
             <div className="flex items-center justify-between gap-3 px-1">
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-2 min-w-0 flex-wrap">
                 <span
                   className={`inline-block w-3 h-3 rounded-sm border border-white/20 shrink-0 ${
                     flipped ? 'bg-[#F0EFEA]' : 'bg-[#171B26]'
@@ -1623,16 +1660,42 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
                   {topPlayerName}
                 </span>
                 {topPlayerElo && (
-                  <span className="font-mono text-xs text-[#808BA4]">
+                  <span className="font-mono tabular-nums text-xs text-[#808BA4]">
                     {topPlayerElo}
                   </span>
                 )}
+                <CapturedPiecesStrip
+                  capturedColor={flipped ? 'b' : 'w'}
+                  pieces={flipped ? materialState.capturedByWhite : materialState.capturedByBlack}
+                  advantagePoints={
+                    materialState.advantage.color === (flipped ? 'w' : 'b')
+                      ? materialState.advantage.points
+                      : 0
+                  }
+                  sideLabel={topPlayerName}
+                />
               </div>
-              {game?.openingName && (
-                <span className="text-xs text-[#8F99B0] truncate max-w-[240px]">
-                  {game.openingName}
-                </span>
-              )}
+
+              <div className="flex items-center gap-2 shrink-0">
+                {game?.openingName && (
+                  <span className="hidden sm:inline text-xs text-[#8F99B0] truncate max-w-[210px]">
+                    {game.openingName}
+                  </span>
+                )}
+                {game?.hasClockData && (
+                  <span
+                    data-testid="top-player-clock"
+                    className={`inline-flex items-center gap-1 font-mono tabular-nums text-xs font-semibold px-2 py-0.5 rounded-md border ${
+                      (flipped ? currentMove?.color === 'b' : currentMove?.color === 'w')
+                        ? 'border-cyan-400/45 bg-cyan-500/15 text-cyan-100'
+                        : 'border-white/10 bg-black/30 text-[#C9D3E6]'
+                    }`}
+                  >
+                    <Clock className="w-3 h-3 text-cyan-300/80" aria-hidden="true" />
+                    {formatClockSeconds(flipped ? playerClocks.w : playerClocks.b)}
+                  </span>
+                )}
+              </div>
             </div>
 
             {/* Eval Bar + Board */}
@@ -1655,6 +1718,7 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
                     lastMove={displayLastMove}
                     bestMoveUci={reviewSubMode.bestMoveUci}
                     showBestMoveArrow={reviewSubMode.hintLevel >= 2}
+                    previewMoveUci={previewArrowUci}
                     hintSquare={
                       reviewSubMode.hintLevel === 1 && reviewSubMode.bestMoveUci
                         ? reviewSubMode.bestMoveUci.slice(0, 2)
@@ -1676,6 +1740,7 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
                     showThreatArrow={showThreatArrow}
                     ideaMoveUci={ideaMoveArrowUci}
                     showIdeaArrow={showBestMoveArrow && showThreatArrow}
+                    previewMoveUci={previewArrowUci}
                     onMove={handleSandboxMove}
                   />
                 ) : (
@@ -1698,6 +1763,10 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
                     }
                     showIdeaArrow={
                       reviewSubMode.type === 'normal' && showBestMoveArrow && showThreatArrow
+                    }
+                    previewMoveUci={reviewSubMode.type === 'normal' ? previewArrowUci : null}
+                    coachHighlightSquares={
+                      reviewSubMode.type === 'normal' ? coachHighlightSquares : []
                     }
                     moveCategory={
                       reviewSubMode.type === 'showLine'
@@ -1724,9 +1793,9 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
               </div>
             </div>
 
-            {/* Bottom player bar */}
+            {/* Bottom player bar (with Captured Pieces, Material +N & Live Clock) */}
             <div className="flex items-center justify-between gap-3 px-1 pt-0.5">
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-2 min-w-0 flex-wrap">
                 <span
                   className={`inline-block w-3 h-3 rounded-sm border border-white/20 shrink-0 ${
                     flipped ? 'bg-[#171B26]' : 'bg-[#F0EFEA]'
@@ -1737,16 +1806,42 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
                   {bottomPlayerName}
                 </span>
                 {bottomPlayerElo && (
-                  <span className="font-mono text-xs text-[#808BA4]">
+                  <span className="font-mono tabular-nums text-xs text-[#808BA4]">
                     {bottomPlayerElo}
                   </span>
                 )}
+                <CapturedPiecesStrip
+                  capturedColor={flipped ? 'w' : 'b'}
+                  pieces={flipped ? materialState.capturedByBlack : materialState.capturedByWhite}
+                  advantagePoints={
+                    materialState.advantage.color === (flipped ? 'b' : 'w')
+                      ? materialState.advantage.points
+                      : 0
+                  }
+                  sideLabel={bottomPlayerName}
+                />
               </div>
-              {game?.headers.Result && (
-                <span className="font-mono text-xs text-[#8F99B0]">
-                  Ergebnis {game.headers.Result}
-                </span>
-              )}
+
+              <div className="flex items-center gap-2 shrink-0">
+                {game?.headers.Result && (
+                  <span className="font-mono text-xs text-[#8F99B0]">
+                    Ergebnis {game.headers.Result}
+                  </span>
+                )}
+                {game?.hasClockData && (
+                  <span
+                    data-testid="bottom-player-clock"
+                    className={`inline-flex items-center gap-1 font-mono tabular-nums text-xs font-semibold px-2 py-0.5 rounded-md border ${
+                      (flipped ? currentMove?.color === 'w' : currentMove?.color === 'b')
+                        ? 'border-cyan-400/45 bg-cyan-500/15 text-cyan-100'
+                        : 'border-white/10 bg-black/30 text-[#C9D3E6]'
+                    }`}
+                  >
+                    <Clock className="w-3 h-3 text-cyan-300/80" aria-hidden="true" />
+                    {formatClockSeconds(flipped ? playerClocks.b : playerClocks.w)}
+                  </span>
+                )}
+              </div>
             </div>
 
             {/* Chess.com-style Filtered Key Moments Stepper with Animated Fast-Forward */}
@@ -1949,7 +2044,7 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
               {boardThemeMenuOpen && (
                 <div className="studio-panel w-full mt-2 rounded-2xl p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between text-xs font-medium text-[#D8E0F0]">
-                    <span>Brett-Design wählen</span>
+                    <span>Brett- &amp; Figuren-Design wählen (25)</span>
                     <button
                       type="button"
                       onClick={() => setBoardThemeMenuOpen(false)}
@@ -2050,6 +2145,10 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
               sandboxState={sandboxPanelState}
               threatDetection={activeThreat}
               showThreatArrow={showThreatArrow}
+              coachPersona={coachPersona}
+              onCoachPersonaChange={setCoachPersona}
+              onPreviewUciChange={setPreviewArrowUci}
+              onHighlightSquaresChange={setCoachHighlightSquares}
               onStartRetry={handleStartRetry}
               onResetRetry={handleResetRetry}
               onHintRetry={handleHintRetry}
@@ -2074,9 +2173,9 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
               />
             </div>
 
-            {/* Sidebar Tab Switch: Zugliste | Opening Explorer */}
+            {/* Sidebar Tab Switch: Zugliste | Explorer | Bericht */}
             <div className="px-3 py-1.5 border-b border-white/[0.08] flex items-center justify-between gap-2 bg-black/15">
-              <div className="grid grid-cols-2 gap-1 w-full rounded-lg bg-black/35 p-0.5 border border-white/[0.06]">
+              <div className="grid grid-cols-3 gap-1 w-full rounded-lg bg-black/35 p-0.5 border border-white/[0.06]">
                 <button
                   type="button"
                   data-testid="tab-movelist"
@@ -2093,7 +2192,7 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
                   type="button"
                   data-testid="tab-explorer"
                   onClick={() => setSidebarTab('explorer')}
-                  className={`py-1 rounded-md text-[11px] font-semibold transition-colors flex items-center justify-center gap-1.5 ${
+                  className={`py-1 rounded-md text-[11px] font-semibold transition-colors flex items-center justify-center gap-1 ${
                     sidebarTab === 'explorer'
                       ? 'bg-amber-500/25 text-amber-100'
                       : 'text-[#8F99B0] hover:text-white'
@@ -2106,6 +2205,18 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
                     </span>
                   )}
                 </button>
+                <button
+                  type="button"
+                  data-testid="tab-report"
+                  onClick={() => setSidebarTab('report')}
+                  className={`py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                    sidebarTab === 'report'
+                      ? 'bg-cyan-500/25 text-cyan-100'
+                      : 'text-[#8F99B0] hover:text-white'
+                  }`}
+                >
+                  Bericht
+                </button>
               </div>
             </div>
 
@@ -2117,12 +2228,21 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
                 colorFilter={colorFilter}
                 onSelectPly={goToPly}
               />
-            ) : (
+            ) : sidebarTab === 'explorer' ? (
               <OpeningExplorerPanel
                 fen={displayFen}
                 theoryStatus={theoryStatus}
                 onPlayExplorerMove={handlePlayExplorerMove}
                 onJumpToPly={goToPly}
+              />
+            ) : (
+              <ReportSidebarTab
+                summary={summary}
+                moves={analyzedMoves}
+                whiteName={game?.headers.White ?? 'Weiß'}
+                blackName={game?.headers.Black ?? 'Schwarz'}
+                currentPly={currentPly}
+                onSelectPly={goToPly}
               />
             )}
           </aside>
@@ -2150,8 +2270,10 @@ export const ChessAnalysis = forwardRef<ChessAnalysisHandle, ChessAnalysisProps>
         {summary && (
           <AnalysisSummary
             summary={summary}
+            moves={analyzedMoves}
             whiteName={game?.headers.White ?? 'Weiß'}
             blackName={game?.headers.Black ?? 'Schwarz'}
+            onSelectPly={goToPly}
           />
         )}
 

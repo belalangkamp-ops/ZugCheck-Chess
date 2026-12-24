@@ -6,6 +6,7 @@ import { squareToBoardGridCoords } from '../game/pieceAnimation';
 import { usePieceSlideAnimation } from '../game/usePieceSlideAnimation';
 import { ChessPiece } from './ChessPieces';
 import { BoardArrowsOverlay, type BoardArrowSpec } from './BoardArrowsOverlay';
+import { BoardSurfaceOverlay } from './BoardSurfaceOverlay';
 
 interface ChessBoardProps {
   fen: string;
@@ -17,6 +18,8 @@ interface ChessBoardProps {
   showThreatArrow?: boolean;
   ideaMoveUci?: string | null;
   showIdeaArrow?: boolean;
+  previewMoveUci?: string | null;
+  coachHighlightSquares?: string[];
   moveCategory?: MoveCategory | null;
   moveBadgeSquare?: string | null;
   highlightStrongMove?: boolean;
@@ -51,6 +54,8 @@ export function ChessBoard({
   showThreatArrow = false,
   ideaMoveUci = null,
   showIdeaArrow = false,
+  previewMoveUci = null,
+  coachHighlightSquares = [],
   moveCategory = null,
   moveBadgeSquare = null,
   highlightStrongMove = false,
@@ -101,6 +106,9 @@ export function ChessBoard({
     if (showThreatArrow && threatMoveUci && threatMoveUci.length >= 4) {
       list.push({ uci: threatMoveUci, color: 'red' });
     }
+    if (previewMoveUci && previewMoveUci.length >= 4) {
+      list.push({ uci: previewMoveUci, color: 'cyan' });
+    }
     return list;
   }, [
     showBestMoveArrow,
@@ -109,7 +117,10 @@ export function ChessBoard({
     threatMoveUci,
     showIdeaArrow,
     ideaMoveUci,
+    previewMoveUci,
   ]);
+
+  const coachSquareSet = useMemo(() => new Set(coachHighlightSquares), [coachHighlightSquares]);
 
   const badgePos =
     moveCategory && moveBadgeSquare ? getBadgePosition(moveBadgeSquare, flipped) : null;
@@ -117,12 +128,16 @@ export function ChessBoard({
 
   return (
     <div
-      className="board-rgb-frame w-full"
+      className="w-full p-[3px] rounded-[10px] transition-[background,box-shadow] duration-200"
+      style={{
+        background: theme.frameBackground,
+        boxShadow: theme.frameShadow,
+      }}
       data-testid="chess-board"
       data-fen={fen}
       data-theme={theme.id}
     >
-      <div className="relative aspect-square w-full select-none rounded-[8px] overflow-hidden bg-[#0E1017]">
+      <div className="relative aspect-square w-full select-none rounded-[7px] overflow-hidden bg-[#0E1017]">
         <div className="grid grid-cols-8 grid-rows-8 w-full h-full">
           {orderedRanks.map((rank, rIdx) =>
             orderedFiles.map((file, fIdx) => {
@@ -147,6 +162,7 @@ export function ChessBoard({
 
               const coordColor = isLight ? theme.coordOnLight : theme.coordOnDark;
               const isDestHighlight = highlightStrongMove && isLastTo && badgeMeta;
+              const isCoachHighlight = coachSquareSet.has(squareName);
 
               return (
                 <div
@@ -154,7 +170,9 @@ export function ChessBoard({
                   className="relative flex items-center justify-center"
                   style={{
                     backgroundColor: sqBg,
-                    boxShadow: isDestHighlight
+                    boxShadow: isCoachHighlight
+                      ? 'inset 0 0 0 3px rgba(34, 211, 238, 0.92)'
+                      : isDestHighlight
                       ? `inset 0 0 0 3px ${badgeMeta.color}`
                       : undefined,
                   }}
@@ -206,6 +224,9 @@ export function ChessBoard({
             })
           )}
         </div>
+
+        {/* Procedural board texture / pattern / Xiangqi lines */}
+        <BoardSurfaceOverlay theme={theme} />
 
         {/* Smooth sliding piece animation overlay */}
         {activeSlide && (

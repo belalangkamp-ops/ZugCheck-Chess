@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 
-export type BoardArrowColor = 'green' | 'red' | 'orange';
+export type BoardArrowColor = 'green' | 'red' | 'orange' | 'cyan';
 
 export interface BoardArrowSpec {
   uci: string;
@@ -38,6 +38,12 @@ const ARROW_PALETTE: Record<
     strokeWidth: 0.14,
     testId: 'arrow-threat',
   },
+  cyan: {
+    stroke: 'rgba(34, 211, 238, 0.92)',
+    head: 'rgba(34, 211, 238, 0.98)',
+    strokeWidth: 0.16,
+    testId: 'arrow-preview',
+  },
 };
 
 function squareToBoardCenter(
@@ -59,6 +65,7 @@ function squareToBoardCenter(
  * - Green: Best move
  * - Red: Opponent threat ("Drohungen")
  * - Orange: Follow-up idea
+ * - Cyan: Hover-to-preview PV move
  */
 export function BoardArrowsOverlay({
   arrows,
@@ -67,11 +74,12 @@ export function BoardArrowsOverlay({
 }: BoardArrowsOverlayProps) {
   const rendered = useMemo(() => {
     const byKey = new Map<string, BoardArrowSpec>();
-    // Draw order: orange first (underneath), then green, then red on top
+    // Draw order: orange first (underneath), then green, red, cyan preview on top
     const priority: Record<BoardArrowColor, number> = {
       orange: 1,
       green: 2,
       red: 3,
+      cyan: 4,
     };
 
     for (const a of arrows) {
@@ -121,7 +129,7 @@ export function BoardArrowsOverlay({
       aria-hidden="true"
     >
       <defs>
-        {(['green', 'red', 'orange'] as const).map((color) => (
+        {(['green', 'red', 'orange', 'cyan'] as const).map((color) => (
           <marker
             key={color}
             id={`${idPrefix}-arrowhead-${color}`}
