@@ -101,16 +101,28 @@ export function SettingsView({
               Zeigt auf GitHub Actions, wann das letzte Update lief und ob die neueste Version erfolgreich bereitgestellt wurde
             </div>
           </div>
-          <a
-            href="https://github.com/belalangkamp-ops/ZugCheck-Chess/actions/workflows/deploy.yml"
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="deploy-status-link"
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-xs font-medium text-[#EDF0F7] hover:border-cyan-400/45 hover:bg-cyan-500/15 hover:text-cyan-100 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
-          >
-            <span>Status prüfen</span>
-            <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-          </a>
+          <div className="flex flex-col items-end gap-1 shrink-0">
+            <a
+              href="https://github.com/belalangkamp-ops/ZugCheck-Chess/actions/workflows/deploy.yml"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="deploy-status-link"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-xs font-medium text-[#EDF0F7] hover:border-cyan-400/45 hover:bg-cyan-500/15 hover:text-cyan-100 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            >
+              <span>Status prüfen</span>
+              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+            </a>
+            <span
+              data-testid="app-version-label"
+              className="font-mono tabular-nums text-[11px] text-[#7E89A1] whitespace-nowrap"
+            >
+              {(() => {
+                const raw = (import.meta.env.VITE_APP_BUILD_NUMBER as string | undefined)?.trim();
+                if (!raw) return 'Version: lokal';
+                return `Version: #${raw.replace(/^#/, '')}`;
+              })()}
+            </span>
+          </div>
         </div>
 
         <div className="py-4 space-y-1.5">

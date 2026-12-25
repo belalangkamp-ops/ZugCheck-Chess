@@ -41,6 +41,8 @@ jobs:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           # Repository Secret (Settings -> Secrets and variables -> Actions -> Secrets)
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          # Automatic deployment run number (e.g. 16, 17, ...) displayed in Settings
+          VITE_APP_BUILD_NUMBER: ${{ github.run_number }}
           # Ensures Vite assets and Stockfish WASM worker paths work on GitHub Pages subpaths
           BASE_PATH: /${{ github.event.repository.name }}/
 
