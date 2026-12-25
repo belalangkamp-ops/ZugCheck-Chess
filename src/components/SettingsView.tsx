@@ -1,4 +1,4 @@
-import { Volume2, VolumeX } from 'lucide-react';
+import { ExternalLink, Volume2, VolumeX } from 'lucide-react';
 import { isSupabaseConfigured, resolvedSupabaseUrl } from '../lib/supabase';
 import { BoardThemePicker } from './BoardThemePicker';
 
@@ -85,6 +85,27 @@ export function SettingsView({
             </div>
           </div>
           <BoardThemePicker />
+        </div>
+
+        <div className="py-4 flex items-center justify-between gap-4">
+          <div>
+            <div className="text-sm font-medium text-[#EDF0F7]">
+              Updates &amp; Deploy-Status
+            </div>
+            <div className="text-xs text-[#8F99B0]">
+              Zeigt auf GitHub Actions, wann das letzte Update lief und ob die neueste Version erfolgreich bereitgestellt wurde
+            </div>
+          </div>
+          <a
+            href="https://github.com/belalangkamp-ops/ZugCheck-Chess/actions/workflows/deploy.yml"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="deploy-status-link"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-xs font-medium text-[#EDF0F7] hover:border-cyan-400/45 hover:bg-cyan-500/15 hover:text-cyan-100 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+          >
+            <span>Status prüfen</span>
+            <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+          </a>
         </div>
 
         <div className="py-4 space-y-1.5">
