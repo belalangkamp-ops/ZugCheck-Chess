@@ -198,4 +198,45 @@ test('exportGamePgn preserves custom SetUp/FEN starting position for practice ga
   assert.equal(reparsed.moves[0].san, 'Bc5');
 });
 
+import {
+  calculateEloUpdate,
+  calculateExpectedScore,
+  computeNextProfileStats,
+  getEloKFactor,
+  outcomeToEloScore,
+} from './elo';
+
+test('elo helpers compute expected scores, adaptive K-factors, and clamped rating updates', () => {
+  assert.equal(calculateExpectedScore(1200, 1200), 0.5);
+  assert.ok(calculateExpectedScore(1400, 1200) > 0.7);
+  assert.equal(getEloKFactor(0), 40);
+  assert.equal(getEloKFactor(15), 32);
+  assert.equal(getEloKFactor(45), 20);
+
+  assert.equal(outcomeToEloScore('w', 'w'), 1);
+  assert.equal(outcomeToEloScore('b', 'w'), 0);
+  assert.equal(outcomeToEloScore('draw', 'b'), 0.5);
+
+  const winVsEqual = calculateEloUpdate({
+    currentElo: 1200,
+    opponentElo: 1200,
+    gamesPlayed: 0,
+    outcomeScore: 1,
+  });
+  assert.equal(winVsEqual.newElo, 1220);
+  assert.equal(winVsEqual.delta, 20);
+
+  const next = computeNextProfileStats(
+    { elo: 1200, games_played: 0, wins: 0, losses: 0, draws: 0 },
+    1600,
+    1
+  );
+  assert.ok(next.patch.elo > 1230);
+  assert.equal(next.patch.games_played, 1);
+  assert.equal(next.patch.wins, 1);
+  assert.equal(next.patch.losses, 0);
+  assert.equal(next.patch.draws, 0);
+});
+
+
 

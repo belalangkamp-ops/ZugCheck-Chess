@@ -21,7 +21,9 @@ import {
   TIME_CONTROLS,
   type GameOutcome,
 } from '../game/chessRules';
-import type { TimeControlId } from '../lib/supabase';
+import type { ProfileRow, TimeControlId } from '../lib/supabase';
+import { updateOwnProfileRating } from '../services/onlineService';
+import { computeNextProfileStats, outcomeToEloScore } from '../game/elo';
 import { getChessMoveSoundType, playChessSound } from '../utils/sound';
 import { PlayableBoard } from './PlayableBoard';
 import { GameResultOverlay } from './GameResultOverlay';
@@ -38,6 +40,8 @@ export interface BotPracticeSetup {
 interface BotGameViewProps {
   soundEnabled: boolean;
   defaultFlipped: boolean;
+  profile?: ProfileRow | null;
+  onProfileUpdated?: (profile: ProfileRow) => void;
   initialPractice?: BotPracticeSetup | null;
   onClearPractice?: () => void;
   onAnalyzePgn: (pgn: string, ownColor?: Color) => void;
@@ -50,6 +54,8 @@ const STANDARD_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 export function BotGameView({
   soundEnabled,
   defaultFlipped,
+  profile = null,
+  onProfileUpdated,
   initialPractice = null,
   onClearPractice,
   onAnalyzePgn,
@@ -85,6 +91,7 @@ export function BotGameView({
   });
   clocksRef.current = { w: whiteTimeMs, b: blackTimeMs };
   const moveClocksRef = useRef<Array<number | null>>([]);
+  const ratingRecordedRef = useRef(false);
   const lastPlayerMoveRef = useRef<{
     fenBefore: string;
     fenAfter: string;
@@ -163,8 +170,24 @@ export function BotGameView({
       cleanupBot();
       setOutcome(finalOutcome);
       playChessSound('gameover', soundEnabled);
+
+      if (
+        !ratingRecordedRef.current &&
+        profile &&
+        !initialPractice &&
+        chessRef.current.history().length >= 2
+      ) {
+        ratingRecordedRef.current = true;
+        const score = outcomeToEloScore(finalOutcome.winner, playerColor);
+        const { patch } = computeNextProfileStats(profile, botElo, score);
+        void updateOwnProfileRating(profile.user_id, patch)
+          .then((updated) => onProfileUpdated?.(updated))
+          .catch(() => {
+            // Keep UI quiet on offline/storage failures
+          });
+      }
     },
-    [cleanupBot, soundEnabled]
+    [botElo, cleanupBot, initialPractice, onProfileUpdated, playerColor, profile, soundEnabled]
   );
 
   // Run chess clock tick during active play
@@ -386,6 +409,7 @@ export function BotGameView({
     chessRef.current = new Chess();
     lastPlayerMoveRef.current = null;
     moveClocksRef.current = [];
+    ratingRecordedRef.current = false;
     setBotElo(parsed.value);
     setPlayerColor(chosenColor);
     setFlipped(chosenColor === 'b');

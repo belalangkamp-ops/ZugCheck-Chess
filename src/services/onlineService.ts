@@ -408,3 +408,40 @@ export async function pushGameUpdate(
     throw toSupabaseError(error, 'Spielstand aktualisieren');
   }
 }
+
+export async function fetchProfileById(userId: string): Promise<ProfileRow | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (error) {
+    throw toSupabaseError(error, 'Profil laden');
+  }
+  return (data as ProfileRow | null) ?? null;
+}
+
+export async function updateOwnProfileRating(
+  userId: string,
+  patch: Pick<ProfileRow, 'elo' | 'games_played' | 'wins' | 'losses' | 'draws'>
+): Promise<ProfileRow> {
+  const client = requireClient();
+  const { data, error } = await client
+    .from('profiles')
+    .update({
+      elo: patch.elo,
+      games_played: patch.games_played,
+      wins: patch.wins,
+      losses: patch.losses,
+      draws: patch.draws,
+    })
+    .eq('user_id', userId)
+    .select('*')
+    .single();
+  if (error) {
+    throw toSupabaseError(error, 'Elo-Wert speichern');
+  }
+  return data as ProfileRow;
+}
+

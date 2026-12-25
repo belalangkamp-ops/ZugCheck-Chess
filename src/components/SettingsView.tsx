@@ -1,5 +1,6 @@
-import { ExternalLink, Volume2, VolumeX } from 'lucide-react';
-import { isSupabaseConfigured, resolvedSupabaseUrl } from '../lib/supabase';
+import { useState } from 'react';
+import { ChevronDown, ExternalLink, Volume2, VolumeX } from 'lucide-react';
+import { isSupabaseConfigured, resolvedSupabaseUrl, type ProfileRow } from '../lib/supabase';
 import { BoardThemePicker } from './BoardThemePicker';
 
 interface SettingsViewProps {
@@ -7,6 +8,7 @@ interface SettingsViewProps {
   onToggleSound: () => void;
   defaultFlipped: boolean;
   onToggleDefaultFlipped: () => void;
+  profile?: ProfileRow | null;
 }
 
 export function SettingsView({
@@ -14,7 +16,10 @@ export function SettingsView({
   onToggleSound,
   defaultFlipped,
   onToggleDefaultFlipped,
+  profile = null,
 }: SettingsViewProps) {
+  const [showPersonalRating, setShowPersonalRating] = useState(false);
+
   return (
     <section
       aria-labelledby="settings-heading"
@@ -118,6 +123,56 @@ export function SettingsView({
               : 'Nicht konfiguriert · Trage VITE_SUPABASE_URL und VITE_SUPABASE_ANON_KEY in .env (bzw. GitHub Actions Variable/Secret) ein und führe supabase/setup.sql aus.'}
           </div>
         </div>
+
+        {profile && (
+          <div className="pt-4 pb-1">
+            <button
+              type="button"
+              onClick={() => setShowPersonalRating((prev) => !prev)}
+              aria-expanded={showPersonalRating}
+              data-testid="personal-rating-toggle"
+              className="w-full flex items-center justify-between gap-3 text-left text-xs text-[#7E89A1] hover:text-[#B4BED3] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/20 rounded-md py-1"
+            >
+              <span>Persönliche Einschätzung</span>
+              <span className="inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+                <span>{showPersonalRating ? 'Ausblenden' : 'Anzeigen'}</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                    showPersonalRating ? 'rotate-180' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              </span>
+            </button>
+
+            {showPersonalRating && (
+              <div
+                data-testid="personal-rating-panel"
+                className="mt-2.5 pl-1 space-y-1 text-xs text-[#8F99B0]"
+              >
+                <div className="flex items-baseline gap-2">
+                  <span>Aktuelle Elo-Schätzung:</span>
+                  <span
+                    data-testid="personal-elo-value"
+                    className="font-mono tabular-nums text-sm text-[#C8D1E2]"
+                  >
+                    {profile.elo}
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#707A91] tabular-nums">
+                  {profile.games_played > 0
+                    ? `${profile.games_played} gewertete ${
+                        profile.games_played === 1 ? 'Partie' : 'Partien'
+                      } · ${profile.wins} S · ${profile.draws} R · ${profile.losses} N`
+                    : 'Ausgangswert 1200 · passt sich automatisch nach beendeten Partien gegen den Bot oder online an.'}
+                </p>
+                <p className="text-[11px] text-[#646E84]">
+                  Nur für dich als persönlicher Richtwert sichtbar.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </section>
   );

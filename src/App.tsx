@@ -276,6 +276,8 @@ export default function App() {
           <BotGameView
             soundEnabled={soundEnabled}
             defaultFlipped={defaultFlipped}
+            profile={profile}
+            onProfileUpdated={setProfile}
             initialPractice={botPractice}
             onClearPractice={() => setBotPractice(null)}
             onAnalyzePgn={handleAnalyzePgn}
@@ -289,6 +291,7 @@ export default function App() {
             initialGame={activeOnlineGame}
             soundEnabled={soundEnabled}
             onRequireAuth={() => setAuthOpen(true)}
+            onProfileUpdated={setProfile}
             onAnalyzePgn={handleAnalyzePgn}
             onBackHome={handleBackHome}
           />
@@ -316,6 +319,7 @@ export default function App() {
             onToggleSound={toggleSound}
             defaultFlipped={defaultFlipped}
             onToggleDefaultFlipped={() => setDefaultFlipped((v) => !v)}
+            profile={profile}
           />
         )}
       </main>

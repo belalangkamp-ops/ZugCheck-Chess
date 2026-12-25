@@ -21,6 +21,11 @@ import {
   TIME_CONTROLS,
   type GameOutcome,
 } from '../game/chessRules';
+import {
+  fetchProfileById,
+  updateOwnProfileRating,
+} from '../services/onlineService';
+import { computeNextProfileStats, DEFAULT_ELO, outcomeToEloScore } from '../game/elo';
 import { getChessMoveSoundType, playChessSound } from '../utils/sound';
 import { PlayableBoard } from './PlayableBoard';
 import { GameResultOverlay } from './GameResultOverlay';
@@ -30,6 +35,7 @@ interface OnlineGameViewProps {
   initialGame?: GameRow | null;
   soundEnabled: boolean;
   onRequireAuth: () => void;
+  onProfileUpdated?: (profile: ProfileRow) => void;
   onAnalyzePgn: (pgn: string, ownColor?: Color) => void;
   onBackHome: () => void;
 }
@@ -39,6 +45,7 @@ export function OnlineGameView({
   initialGame = null,
   soundEnabled,
   onRequireAuth,
+  onProfileUpdated,
   onAnalyzePgn,
   onBackHome,
 }: OnlineGameViewProps) {
@@ -116,6 +123,47 @@ export function OnlineGameView({
       if (detected) setOutcome(detected);
     }
   }, [game, chess, soundEnabled]);
+
+  // Quietly calculate & save personal Elo once per finished online game
+  useEffect(() => {
+    if (!game || !profile || !outcome) return;
+    if (game.status !== 'finished') return;
+    const isWhite = game.white_id === profile.user_id;
+    const isBlack = game.black_id === profile.user_id;
+    if (!isWhite && !isBlack) return;
+    if (chess.history().length < 2) return;
+
+    const storageKey = `zugcheck_rated_games_${profile.user_id}`;
+    let ratedIds: string[] = [];
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      if (raw) ratedIds = JSON.parse(raw) as string[];
+    } catch {
+      ratedIds = [];
+    }
+    if (ratedIds.includes(game.id)) return;
+
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify([...ratedIds, game.id]));
+    } catch {
+      // continue even if localStorage is blocked
+    }
+
+    const playerColor: Color = isWhite ? 'w' : 'b';
+    const opponentId = isWhite ? game.black_id : game.white_id;
+    const score = outcomeToEloScore(outcome.winner, playerColor);
+
+    void fetchProfileById(opponentId)
+      .then((opponent) => {
+        const opponentElo = opponent?.elo ?? DEFAULT_ELO;
+        const { patch } = computeNextProfileStats(profile, opponentElo, score);
+        return updateOwnProfileRating(profile.user_id, patch);
+      })
+      .then((updated) => onProfileUpdated?.(updated))
+      .catch(() => {
+        // Keep UI quiet on offline/storage failures
+      });
+  }, [chess, game, onProfileUpdated, outcome, profile]);
 
   // Listen for matchmaking pairing via Supabase Realtime
   useEffect(() => {
