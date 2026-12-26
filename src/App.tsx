@@ -166,9 +166,19 @@ export default function App() {
             <button
               type="button"
               onClick={handleBackHome}
-              className="font-display text-[15px] sm:text-lg font-bold tracking-tight text-[#F6F8FF] truncate"
+              className="inline-flex items-center gap-2 sm:gap-2.5 min-w-0 font-display text-[15px] sm:text-lg font-bold tracking-tight text-[#F6F8FF] hover:opacity-95 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 rounded-lg"
             >
-              ZugCheck<span className="rgb-text">-Chess</span>
+              <img
+                src={`${import.meta.env.BASE_URL}favicon.svg`}
+                alt=""
+                aria-hidden="true"
+                width="28"
+                height="28"
+                className="w-7 h-7 sm:w-8 sm:h-8 shrink-0 select-none"
+              />
+              <span className="truncate">
+                ZugCheck<span className="rgb-text">-Chess</span>
+              </span>
             </button>
           </div>
 
