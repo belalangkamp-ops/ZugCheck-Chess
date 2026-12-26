@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="ZugCheck-Chess">
+  <defs>
+    <linearGradient id="rgbBorder" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4285F4" />
+      <stop offset="38%" stop-color="#8B5CF6" />
+      <stop offset="72%" stop-color="#EC4899" />
+      <stop offset="100%" stop-color="#22D3EE" />
+    </linearGradient>
+    <linearGradient id="tileBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#151929" />
+      <stop offset="100%" stop-color="#090B12" />
+    </linearGradient>
+    <linearGradient id="knightFill" gradientUnits="userSpaceOnUse" x1="16" y1="14" x2="46" y2="48">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#D7E6FF" />
+    </linearGradient>
+    <linearGradient id="checkBadge" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34D399" />
+      <stop offset="100%" stop-color="#22D3EE" />
+    </linearGradient>
+  </defs>
+
+  <!-- Outer RGB studio frame (subtle pulse animation for SVG-capable tabs) -->
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#rgbBorder)">
+    <animate
+      attributeName="opacity"
+      values="0.88;1;0.88"
+      dur="4s"
+      repeatCount="indefinite"
+    />
+  </rect>
+
+  <!-- Inner deep obsidian tile -->
+  <rect x="5" y="5" width="54" height="54" rx="12" fill="url(#tileBg)" />
+
+  <!-- Subtle 2x2 chessboard squares -->
+  <g opacity="0.22">
+    <rect x="9" y="9" width="23" height="23" rx="4" fill="#6366F1" />
+    <rect x="32" y="32" width="23" height="23" rx="4" fill="#22D3EE" />
+  </g>
+
+  <!-- Bold, tab-readable chess knight silhouette (adapted from app's Staunton knight) -->
+  <g transform="translate(8, 7) scale(1.06)">
+    <path
+      d="M21 9c9.5 1 15 7.5 14.5 27H14c0-8.2 9.2-6 7.3-19.2"
+      fill="url(#knightFill)"
+      stroke="#0B0E17"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <path
+      d="M22.8 16.5c.35 2.6-5.1 6.7-7.3 8.2-2.7 1.8-2.6 4-4.6 3.7-.95-.85 1.3-2.8 0-2.7-.9 0 .15 1.1-.9 1.8-.9 0-3.7.9-3.7-3.7 0-1.8 5.5-11 5.5-11s1.7-1.7 1.8-3.2c-.66-.9-.45-1.8-.45-2.7.9-.9 2.7 2.3 2.7 2.3h1.8s.7-1.8 2.3-2.7c.9 0 .9 2.7.9 2.7"
+      fill="url(#knightFill)"
+      stroke="#0B0E17"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <circle cx="15" cy="14" r="1.5" fill="#0B0E17" />
+  </g>
+
+  <!-- Clean emerald-cyan check dot/badge representing "ZugCheck" -->
+  <circle cx="46.5" cy="46.5" r="10.5" fill="#0B0E17" />
+  <circle cx="46.5" cy="46.5" r="8.5" fill="url(#checkBadge)" />
+  <path
+    d="M42.6 46.7l2.7 2.7 5.3-5.7"
+    fill="none"
+    stroke="#081118"
+    stroke-width="2.8"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>
